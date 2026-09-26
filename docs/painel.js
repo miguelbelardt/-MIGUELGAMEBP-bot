@@ -3625,7 +3625,7 @@ async function telaDono() {
 
   // nível de acesso a uma aba: 0 nenhum, 1 ver, 2 gerenciar (o dono sempre tem 2)
   const nivelDa = k => eu.dono ? 2 : ((eu.equipe && eu.equipe[k]) || 0);
-  const ABAS = [...TODAS_AS_ABAS.filter(([k]) => nivelDa(k) > 0), ...(eu.dono ? [["equipe", "👥 Equipe"]] : [])];
+  const ABAS = [...TODAS_AS_ABAS.filter(([k]) => nivelDa(k) > 0), ...(eu.dono ? [["equipe", "👥 Equipe"], ["backup", "💾 Backup"]] : [])];
 
   if (!ABAS.length) {
     app.replaceChildren(
@@ -4084,6 +4084,35 @@ async function telaDono() {
     window.montarConsole(corpo, { api, definirTimer: (fn, ms) => { parar(); timer = setInterval(fn, ms); } });
   }
 
+  // ----- Backup (só o dono) -----
+  async function abaBackup() {
+    const d = await api("GET", "/backup");
+    const estado = el("p", { class: "legenda" });
+    const fazer = el("button", { class: "botao", type: "button" }, "💾 Fazer backup agora");
+
+    const mostrar = ultimo => { estado.textContent = ultimo ? `Último backup: ${data(ultimo)}.` : "Ainda não foi feito nenhum backup."; };
+
+    fazer.addEventListener("click", async () => {
+      fazer.disabled = true;
+      const r = await tentar(() => api("POST", "/backup"), null);
+
+      if (r) {
+        mostrar(r.ultimo);
+        aviso(`Backup enviado na sua DM ✓ (${r.tabelas} tabelas, ${num(r.linhas)} linhas, ${r.mb} MB)${r.fora?.length ? " — algumas tabelas ficaram de fora por tamanho" : ""}`);
+      }
+
+      fazer.disabled = false;
+    });
+
+    mostrar(d.ultimo);
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, `O bot exporta todas as tabelas do banco (moedas, configurações, aniversários etc.) num arquivo e manda na DM do dono a cada ${d.cada_dias} dias. Colunas de segredo (token, senha…) não entram no arquivo.`),
+      el("div", { class: "aviso" }, "Guarde o arquivo num lugar seguro: ele tem dados dos membros. Para receber, a sua DM precisa estar aberta para o bot."),
+      estado,
+      el("div", { class: "acoes" }, fazer));
+  }
+
   // ----- Equipe (só o dono) -----
   async function abaEquipe() {
     let d = await api("GET", "/equipe");
@@ -4159,7 +4188,7 @@ async function telaDono() {
     desenhar();
   }
 
-  const RENDER = { equipe: abaEquipe, monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
+  const RENDER = { backup: abaBackup, equipe: abaEquipe, monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
 
   async function abrir(nova) {
     aba = nova;

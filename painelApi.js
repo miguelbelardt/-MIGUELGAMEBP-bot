@@ -1165,6 +1165,14 @@ function tratar(req, res) {
                 return json(res, 400, { erro: "Não dá para bloquear o dono do bot." });
             }
 
+            if (partes[0] === "backup") {
+                if (!donoDoBot) return json(res, 403, { erro: "Só o dono do bot pode usar esta área." });
+
+                const r = await require("./backup.js").rota({ metodo: req.method, client });
+
+                return json(res, r.status, r.dados);
+            }
+
             if (partes[0] === "equipe") {
                 const r = await equipeDono.rota({ metodo: req.method, partes, corpo, client, ehDono });
 

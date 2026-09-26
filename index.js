@@ -171,6 +171,7 @@ require("./contadores.js").iniciar(client);
 require("./automod.js").iniciar(client);
 require("./aniversarios.js").iniciar(client);
 require("./starboard.js").iniciar(client);
+require("./backup.js").iniciar(client);
 require("./autorole.js").iniciar(client);
 require("./convites.js").iniciar(client);
 require("./configUsuario.js").iniciar(client);
