@@ -35,6 +35,7 @@ const painelEmbed = require("./painelEmbed.js");
 const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
+const painelAutorole = require("./painelAutorole.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -596,7 +597,7 @@ function tratar(req, res) {
             });
         }
 
-        const tk = caminho.match(/^\/api\/guilds\/(\d+)\/tickets(?:\/(publicar)|\/modelos(?:\/(\d+))?)?$/);
+        const tk = caminho.match(/^\/api\/guilds\/(\d+)\/tickets(?:\/(publicar|resetar-contador)|\/modelos(?:\/(\d+))?)?$/);
 
         if (tk) {
             const guild = await guildAutorizada(req, res, tk[1]);
@@ -611,6 +612,10 @@ function tratar(req, res) {
                 if (metodo !== "POST") return json(res, 405, { erro: "Método não permitido." });
 
                 r = await painelTickets.publicar(guild);
+            } else if (tk[2] === "resetar-contador") {
+                if (metodo !== "POST") return json(res, 405, { erro: "Método não permitido." });
+
+                r = await painelTickets.resetarContador(guild);
             } else if (ehModelos) {
                 if (metodo === "POST" && !tk[3]) r = await painelTickets.criarModelo(guild, await lerCorpo(req));
                 else if (metodo === "PUT" && tk[3]) r = await painelTickets.salvarModelo(guild, tk[3], await lerCorpo(req));
@@ -790,6 +795,23 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, { ...(await painelContador.ler(guild)), resultado: r || undefined });
+        }
+
+        const au = caminho.match(/^\/api\/guilds\/(\d+)\/autorole$/);
+
+        if (au) {
+            const guild = await guildAutorizada(req, res, au[1]);
+
+            if (!guild) return;
+
+            let r = null;
+
+            if (req.method === "PUT") r = await painelAutorole.salvar(guild, await lerCorpo(req));
+            else if (req.method !== "GET") return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, await painelAutorole.ler(guild));
         }
 
         return json(res, 404, { erro: "Rota não encontrada." });

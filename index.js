@@ -159,6 +159,7 @@ require("./niveis.js").iniciar(client);
 require("./utilidade.js").iniciar(client);
 require("./banbot.js").iniciar(client);
 require("./contadores.js").iniciar(client);
+require("./autorole.js").iniciar(client);
 require("./convites.js").iniciar(client);
 require("./configUsuario.js").iniciar(client);
 require("./configServidor.js").iniciar(client);

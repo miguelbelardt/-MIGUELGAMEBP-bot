@@ -156,6 +156,7 @@ function normalizarConfig(c) {
         categoria_id: r.categoria_id || null,
         cargo_mencao_id: r.cargo_mencao_id || null,
         contador_nome: !!Number(r.contador_nome),
+        contador_tickets: Math.max(0, Number(r.contador_tickets) || 0),
         limite_tickets: limite,
         dm_transcricao: !!Number(r.dm_transcricao),
         avaliacao: !!Number(r.avaliacao),
@@ -440,7 +441,20 @@ async function apagarModelo(guild, id) {
     return { ok: true };
 }
 
+// Volta a numeração para o começo: o próximo ticket será o nº 1.
+// Não mexe nos tickets que já existem.
+async function resetarContador(guild) {
+    await preparar();
+
+    const [r] = await mysqlPool.query("UPDATE ticket_config SET contador_tickets = 0 WHERE guild_id = ?", [String(guild.id)]);
+
+    if (!r.affectedRows) return { erro: "Este servidor ainda não tem a configuração de tickets. Salve alguma opção na aba Configuração primeiro." };
+
+    return { ok: true };
+}
+
 module.exports = {
+    resetarContador,
     ler,
     salvarConfig,
     publicar,
