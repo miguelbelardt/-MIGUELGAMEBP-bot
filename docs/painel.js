@@ -59,7 +59,8 @@ const SECOES = [
   { chave: "embeds", emoji: "🧩", nome: "Embeds" },
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
-  { chave: "contadores", emoji: "📊", nome: "Contadores" }
+  { chave: "contadores", emoji: "📊", nome: "Contadores" },
+  { chave: "autorole", emoji: "🤖", nome: "Autorole" }
 ];
 
 async function telaServidor(id, secaoInicial = "geral") {
@@ -149,7 +150,8 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "embeds") await secaoEmbeds(id, conteudo);
       else if (chave === "youtube") await secaoYouTube(id, conteudo);
       else if (chave === "registro") await secaoRegistro(id, conteudo);
-      else await secaoContadores(id, conteudo);
+      else if (chave === "contadores") await secaoContadores(id, conteudo);
+      else await secaoAutorole(id, conteudo);
     } catch (e) {
       if (logado()) conteudo.replaceChildren(el("div", { class: "aviso erro" }, e.message));
     }
@@ -493,6 +495,24 @@ async function secaoTickets(id, servidor, alvo) {
       el("label", { class: "interruptor" }, caixa, el("i")));
   }
 
+  function linhaResetContador(c) {
+    const botao = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "🔄 Resetar");
+
+    botao.addEventListener("click", async () => {
+      if (!confirm("Resetar a numeração? O próximo ticket será o nº 1. Os tickets que já existem não mudam.")) return;
+
+      botao.disabled = true;
+      await enviar("POST", "/resetar-contador", null, "Numeração resetada ✓ — o próximo ticket será o nº 1");
+      desenhar();
+    });
+
+    return el("div", { class: "opcao" },
+      el("div", { class: "txt" },
+        el("b", {}, "🔄 Resetar o número dos tickets"),
+        el("span", {}, c.contador_tickets ? `Último número usado: ${c.contador_tickets}. Ao resetar, o próximo ticket volta a ser o nº 1.` : "A numeração está no começo: o próximo ticket será o nº 1.")),
+      botao);
+  }
+
   function abaConfig() {
     const c = dados.config;
     const pronto = c.modelo_id && c.canal_painel_id && c.categoria_id;
@@ -523,6 +543,7 @@ async function secaoTickets(id, servidor, alvo) {
       linhaSelect("📁 Categoria dos tickets", "Onde os canais dos tickets são criados.", seletor(dados.categorias, c.categoria_id, "— escolha uma categoria —"), "categoria_id"),
       linhaSelect("👥 Cargo mencionado", "Cargo avisado quando um ticket abre (opcional).", seletor(dados.cargos.map(x => ({ id: x.id, nome: "@" + x.nome })), c.cargo_mencao_id, "Nenhum"), "cargo_mencao_id"),
       linhaInterruptor("🔢 Número no nome do canal", "Ex.: ticket-0012.", "contador_nome"),
+      linhaResetContador(c),
       el("div", { class: "acoes" }, botaoPublicar),
       el("h2", {}, "Extras"),
       linhaSelect("👤 Tickets por pessoa", "Quantos tickets abertos cada pessoa pode ter.", limite, "limite_tickets", v => Number(v)),
@@ -2372,6 +2393,82 @@ async function secaoContadores(id, alvo) {
   }
 
   desenhar();
+}
+
+
+// ---------- Autorole ----------
+
+async function secaoAutorole(id, alvo) {
+  const base = `/api/guilds/${id}/autorole`;
+  let d = await chamar(base);
+
+  // cópia editável das listas; só vai para o bot ao clicar em Salvar
+  let membros = [...d.membros];
+  let bots = [...d.bots];
+  let ativo = d.ativo;
+
+  const nomeCargo = cid => d.cargos.find(c => c.id === cid)?.nome || "cargo apagado";
+
+  function grupo(titulo, desc, lista) {
+    const chips = el("div", { class: "chips" });
+    const sel = el("select", { "aria-label": `Adicionar cargo (${titulo})` });
+
+    function desenhar() {
+      chips.replaceChildren(...(lista.length
+        ? lista.map((cid, i) => el("span", { class: "chip" }, "@" + nomeCargo(cid),
+          el("button", { type: "button", "aria-label": "Remover cargo", onclick: () => { lista.splice(i, 1); desenhar(); } }, "✕")))
+        : [el("span", { class: "legenda" }, "Nenhum cargo escolhido.")]));
+
+      sel.replaceChildren(el("option", { value: "" }, lista.length >= d.max ? `Limite de ${d.max} cargos` : "➕ Adicionar cargo…"),
+        ...d.cargos.filter(c => !lista.includes(c.id)).map(c => {
+          const o = el("option", { value: c.id }, "@" + c.nome + (c.gerenciavel ? "" : " (acima do meu cargo)"));
+          if (!c.gerenciavel) o.disabled = true;
+          return o;
+        }));
+      sel.disabled = lista.length >= d.max;
+      sel.value = "";
+    }
+
+    sel.addEventListener("change", () => {
+      if (sel.value && lista.length < d.max) lista.push(sel.value);
+      desenhar();
+    });
+
+    desenhar();
+
+    return el("div", { class: "cartao-embed bloco" }, el("b", {}, titulo), el("span", { class: "legenda" }, desc), chips, sel);
+  }
+
+  const interruptor = el("input", { type: "checkbox", "aria-label": "Ligar autorole" });
+  interruptor.checked = ativo;
+  interruptor.addEventListener("change", () => { ativo = interruptor.checked; });
+
+  const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
+
+  salvar.addEventListener("click", async () => {
+    salvar.disabled = true;
+
+    try {
+      d = await chamar(base, { method: "PUT", body: JSON.stringify({ ativo, membros, bots }) });
+      aviso("Autorole salvo ✓");
+    } catch (e) {
+      aviso(e.message, true);
+    } finally {
+      salvar.disabled = false;
+    }
+  });
+
+  alvo.replaceChildren(
+    el("p", { class: "legenda" }, "Dá cargos automaticamente para quem entra no servidor. Se o servidor usa a “Triagem de membros” do Discord, o cargo só é dado depois que a pessoa aceita as regras."),
+    d.podeGerenciarCargos ? "" : el("div", { class: "aviso erro" }, "⚠️ Eu não tenho a permissão “Gerenciar Cargos” neste servidor. Sem ela não consigo dar os cargos."),
+    el("div", { class: "opcao" },
+      el("div", { class: "txt" }, el("b", {}, "Autorole ligado"), el("span", {}, "Desligado, ninguém recebe cargo automático.")),
+      el("label", { class: "interruptor" }, interruptor, el("i"))),
+    grupo("👤 Cargos para membros", "Dados a toda pessoa que entra.", membros),
+    grupo("🤖 Cargos para bots", "Dados a bots que forem adicionados ao servidor.", bots),
+    el("p", { class: "legenda" }, "O cargo do bot precisa estar acima dos cargos escolhidos na lista de cargos do servidor."),
+    el("div", { class: "acoes" }, salvar)
+  );
 }
 
 

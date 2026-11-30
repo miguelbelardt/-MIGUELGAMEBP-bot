@@ -230,3 +230,9 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .secao .v2-secao img{max-width:90px}
 .secao textarea[spellcheck]{font-family:ui-monospace,monospace;font-size:.85rem;width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo2);color:var(--texto)}
 .secao [hidden]{display:none!important}
+
+/* Autorole */
+.secao .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.secao .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--fundo2);border:1px solid var(--borda);font-size:.9rem}
+.secao .chip button{border:0;background:none;color:var(--suave);cursor:pointer;font:inherit;padding:0 2px}
+.secao .cartao-embed.bloco select{padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo2);color:var(--texto);font:inherit;width:100%}
