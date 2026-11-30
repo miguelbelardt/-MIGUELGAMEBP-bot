@@ -49,10 +49,32 @@ if (location.hash.length > 1) {
     if (p.get("erro")) erroLogin = true;
 
     history.replaceState(null, "", location.pathname + location.search);
+
+    // depois de entrar, volta para a página onde a pessoa estava (em vez de sempre cair no Dashboard)
+    if (p.get("token")) {
+      try {
+        const volta = sessionStorage.getItem("painel_voltar");
+
+        sessionStorage.removeItem("painel_voltar");
+
+        const atualPg = location.pathname.split("/").pop() || "index.html";
+
+        if (volta && /^[\w-]+\.html$/.test(volta) && volta !== atualPg) location.replace(volta);
+      } catch { /* sem armazenamento */ }
+    }
   }
 }
 
 const URL_LOGIN = API + "/auth/login";
+
+// lembra a página atual antes de ir para o Discord (o painel é o destino padrão, então não precisa)
+function lembrarPagina() {
+  try {
+    const pg = location.pathname.split("/").pop() || "index.html";
+
+    if (pg !== "painel.html") sessionStorage.setItem("painel_voltar", pg);
+  } catch { /* sem armazenamento */ }
+}
 
 // ---------- ajudantes ----------
 
@@ -119,7 +141,7 @@ function telaLogin(app, texto) {
     el("h1", {}, "Entre com o Discord"),
     el("p", { class: "legenda" }, texto || "Autorize o aplicativo a ver quem você é (só o seu nome e avatar) para usar o painel."),
     ...(erroLogin ? [el("div", { class: "aviso erro" }, "Não consegui entrar. Tente de novo.")] : []),
-    el("a", { class: "botao", href: URL_LOGIN }, "Entrar com Discord")
+    el("a", { class: "botao", href: URL_LOGIN, onclick: lembrarPagina }, "Entrar com Discord")
   );
 }
 
@@ -169,7 +191,7 @@ function atualizarCabecalho() {
   slot.replaceChildren(
     logado()
       ? el("a", { class: "botao botao-pequeno", href: "painel.html" }, "Dashboard")
-      : el("a", { class: "botao botao-pequeno", href: URL_LOGIN }, "Entrar"),
+      : el("a", { class: "botao botao-pequeno", href: URL_LOGIN, onclick: lembrarPagina }, "Entrar"),
     menuDePaginas()
   );
 }
