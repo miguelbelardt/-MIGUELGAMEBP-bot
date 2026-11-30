@@ -43,7 +43,7 @@ const SITE_PATH = process.env.SITE_PATH || "/-MIGUELGAMEBP-bot/";
 
 const REDIRECT_URI = `${API_URL}/auth/callback`;
 
-const SESSAO_MS = 12 * 60 * 60 * 1000;
+const SESSAO_MS = 30 * 24 * 60 * 60 * 1000; // fica logado por 30 dias
 const STATE_MS = 10 * 60 * 1000;
 const LIMITE_CORPO = 24 * 1024;
 const LIMITE_REQ_POR_MIN = 90;
