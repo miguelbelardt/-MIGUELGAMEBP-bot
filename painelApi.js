@@ -36,10 +36,14 @@ const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
 const painelAutorole = require("./painelAutorole.js");
+const anuncios = require("./anuncios.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
 const SITE_PATH = process.env.SITE_PATH || "/-MIGUELGAMEBP-bot/";
+
+// dono do bot: o único que mexe nos anúncios do site
+const DONO_ID = String(process.env.DONO_ID || "1124140396516225044");
 
 const REDIRECT_URI = `${API_URL}/auth/callback`;
 
@@ -513,7 +517,7 @@ function tratar(req, res) {
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
 
-            return json(res, 200, { id: s.id, nome: s.nome, avatar: s.avatar });
+            return json(res, 200, { id: s.id, nome: s.nome, avatar: s.avatar, dono: String(s.id) === DONO_ID });
         }
 
         if (req.method === "GET" && caminho === "/api/guilds") return listarServidores(req, res);
@@ -795,6 +799,32 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, { ...(await painelContador.ler(guild)), resultado: r || undefined });
+        }
+
+        // Anúncios do site: leitura pública; criar/editar/excluir só o dono do bot
+        const an = caminho.match(/^\/api\/anuncios(?:\/(todos|\d+))?$/);
+
+        if (an) {
+            const alvo = an[1];
+
+            if (req.method === "GET" && !alvo) return json(res, 200, { anuncios: await anuncios.listarAtivos() });
+
+            const s = usuarioDaRequisicao(req);
+
+            if (!s) return json(res, 401, { erro: "Faça login de novo." });
+            if (String(s.id) !== DONO_ID) return json(res, 403, { erro: "Só o dono do bot pode mexer nos anúncios." });
+
+            let r = null;
+
+            if (req.method === "GET" && alvo === "todos") return json(res, 200, await anuncios.listarTodos());
+            else if (req.method === "POST" && !alvo) r = await anuncios.criar(await lerCorpo(req));
+            else if (req.method === "PUT" && /^\d+$/.test(alvo || "")) r = await anuncios.salvar(alvo, await lerCorpo(req));
+            else if (req.method === "DELETE" && /^\d+$/.test(alvo || "")) r = await anuncios.excluir(alvo);
+            else return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, await anuncios.listarTodos());
         }
 
         const au = caminho.match(/^\/api\/guilds\/(\d+)\/autorole$/);
