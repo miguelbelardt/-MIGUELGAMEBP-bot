@@ -196,6 +196,44 @@ async function montarDaily() {
   );
 }
 
+// ---------- anúncios (faixa no topo, feitos pelo dono no painel) ----------
+
+const ICONES_ANUNCIO = { novidade: "✨", aviso: "⚠️", evento: "🎉", info: "ℹ️" };
+
+function anunciosFechados() {
+  try { return JSON.parse(localStorage.getItem("anuncios_fechados") || "[]"); } catch { return []; }
+}
+
+function fecharAnuncio(id) {
+  try { localStorage.setItem("anuncios_fechados", JSON.stringify([...anunciosFechados(), id].slice(-50))); } catch { /* sem armazenamento */ }
+}
+
+async function mostrarAnuncios() {
+  const faixa = el("div", { class: "faixa-anuncios", "aria-label": "Anúncios" });
+
+  app.before(faixa);
+
+  try {
+    const { anuncios } = await chamar("/api/anuncios");
+    const fechados = anunciosFechados();
+
+    faixa.replaceChildren(...anuncios.filter(a => !fechados.includes(a.id)).map(a => {
+      const cartao = el("div", { class: "anuncio " + (a.tipo === "aviso" ? "aviso-a" : a.tipo), role: "note" },
+        el("div", { class: "ico", "aria-hidden": "true" }, ICONES_ANUNCIO[a.tipo] || "📢"),
+        el("div", { class: "corpo" },
+          el("b", {}, a.titulo),
+          el("span", {}, a.texto),
+          ...(a.link ? [el("a", { class: "botao botao-pequeno", href: a.link, target: "_blank", rel: "noopener noreferrer" }, a.link_texto || "Saiba mais")] : [])),
+        el("button", {
+          class: "fechar", type: "button", "aria-label": "Dispensar anúncio",
+          onclick: () => { fecharAnuncio(a.id); cartao.remove(); }
+        }, "✕"));
+
+      return cartao;
+    }));
+  } catch { /* sem anúncios: a página funciona igual */ }
+}
+
 function tela() {
   clearInterval(relogio);
 
@@ -208,4 +246,5 @@ function tela() {
 
 window.aoSessaoExpirar = tela;
 
+mostrarAnuncios();
 tela();

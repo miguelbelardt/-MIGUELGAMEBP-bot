@@ -236,3 +236,19 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .secao .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--fundo2);border:1px solid var(--borda);font-size:.9rem}
 .secao .chip button{border:0;background:none;color:var(--suave);cursor:pointer;font:inherit;padding:0 2px}
 .secao .cartao-embed.bloco select{padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo2);color:var(--texto);font:inherit;width:100%}
+
+/* ===== Anúncios do site ===== */
+.faixa-anuncios{max-width:760px;margin:0 auto;padding:20px 20px 0;display:flex;flex-direction:column;gap:10px}
+.faixa-anuncios:empty{display:none}
+.anuncio{position:relative;display:flex;gap:12px;align-items:flex-start;padding:14px 44px 14px 16px;border:1px solid var(--borda);border-left:4px solid var(--cor);border-radius:14px;background:var(--cartao)}
+.anuncio.aviso-a{border-left-color:var(--adm)}
+.anuncio.evento{border-left-color:var(--cor2)}
+.anuncio .ico{font-size:1.4rem;line-height:1.2}
+.anuncio .corpo{display:flex;flex-direction:column;gap:4px;min-width:0}
+.anuncio .corpo b{overflow-wrap:anywhere}
+.anuncio .corpo span{color:var(--suave);overflow-wrap:anywhere;white-space:pre-line}
+.anuncio .corpo a{align-self:flex-start;margin-top:6px}
+.anuncio .fechar{position:absolute;top:8px;right:8px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--suave);font-size:1rem;cursor:pointer}
+.anuncio .fechar:hover{background:var(--fundo2);color:var(--texto)}
+.secao .anuncio-adm .legenda{margin:2px 0 0;overflow-wrap:anywhere}
+.etiqueta{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.75rem;background:var(--fundo2);border:1px solid var(--borda);color:var(--suave);margin-left:6px}

@@ -4,6 +4,119 @@
 
 const app = document.getElementById("app");
 
+// ---------- Anúncios do site (só o dono do bot) ----------
+
+async function telaAnuncios() {
+  app.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
+
+  const base = "/api/anuncios";
+  let d;
+
+  try {
+    d = await chamar(base + "/todos");
+  } catch (e) {
+    app.replaceChildren(el("div", { class: "aviso erro" }, e.message), el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaServidores }, "← Voltar"));
+    return;
+  }
+
+  const NOMES_TIPO = { novidade: "✨ Novidade", aviso: "⚠️ Aviso", evento: "🎉 Evento", info: "ℹ️ Informação" };
+  let editando = null; // null = novo, ou o anúncio
+
+  const titulo = el("input", { type: "text", maxlength: "80", "aria-label": "Título" });
+  const texto = el("textarea", { rows: "3", maxlength: "500", "aria-label": "Texto" });
+  const tipo = el("select", { "aria-label": "Tipo" }, ...d.tipos.map(t => el("option", { value: t }, NOMES_TIPO[t] || t)));
+  const link = el("input", { type: "url", placeholder: "https://… (opcional)", maxlength: "300", "aria-label": "Link" });
+  const linkTexto = el("input", { type: "text", placeholder: "Saiba mais", maxlength: "30", "aria-label": "Texto do botão" });
+  const ativo = el("input", { type: "checkbox", "aria-label": "Anúncio visível" });
+  const enviar = el("button", { class: "botao", type: "button" });
+  const cancelar = el("button", { class: "botao botao-claro", type: "button" }, "Cancelar edição");
+  const lista = el("div", {});
+
+  function preencher(a) {
+    editando = a;
+    titulo.value = a?.titulo || "";
+    texto.value = a?.texto || "";
+    tipo.value = a?.tipo || "novidade";
+    link.value = a?.link || "";
+    linkTexto.value = a?.link_texto || "";
+    ativo.checked = a ? a.ativo : true;
+    enviar.textContent = a ? "💾 Salvar alterações" : "➕ Publicar anúncio";
+    cancelar.hidden = !a;
+  }
+
+  async function mandar(metodo, caminho, corpo, ok) {
+    try {
+      d = await chamar(base + caminho, { method: metodo, ...(corpo ? { body: JSON.stringify(corpo) } : {}) });
+      aviso(ok);
+      return true;
+    } catch (e) {
+      aviso(e.message, true);
+      return false;
+    }
+  }
+
+  function desenharLista() {
+    lista.replaceChildren(...(d.anuncios.length
+      ? d.anuncios.map(a => el("div", { class: "cartao-embed anuncio-adm" },
+        el("div", { class: "txt" },
+          el("b", {}, a.titulo, el("span", { class: "etiqueta" }, NOMES_TIPO[a.tipo] || a.tipo), el("span", { class: "etiqueta" }, a.ativo ? "visível" : "oculto")),
+          el("div", { class: "legenda" }, a.texto)),
+        el("div", { class: "acoes-cartao" },
+          el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: () => { preencher(a); titulo.focus(); } }, "✏️ Editar"),
+          el("button", {
+            class: "botao botao-pequeno botao-claro", type: "button",
+            onclick: async () => {
+              if (await mandar("PUT", "/" + a.id, { ...a, ativo: !a.ativo }, a.ativo ? "Anúncio ocultado ✓" : "Anúncio visível ✓")) desenharLista();
+            }
+          }, a.ativo ? "🙈 Ocultar" : "👁️ Mostrar"),
+          el("button", {
+            class: "botao botao-pequeno perigo", type: "button",
+            onclick: async () => {
+              if (!confirm(`Excluir o anúncio “${a.titulo}”?`)) return;
+              if (await mandar("DELETE", "/" + a.id, null, "Anúncio excluído ✓")) { if (editando?.id === a.id) preencher(null); desenharLista(); }
+            }
+          }, "🗑️ Excluir"))))
+      : [el("p", { class: "legenda" }, "Nenhum anúncio ainda.")]));
+  }
+
+  enviar.addEventListener("click", async () => {
+    enviar.disabled = true;
+
+    const corpo = { titulo: titulo.value, texto: texto.value, tipo: tipo.value, link: link.value, link_texto: linkTexto.value, ativo: ativo.checked };
+    const ok = editando
+      ? await mandar("PUT", "/" + editando.id, corpo, "Anúncio salvo ✓")
+      : await mandar("POST", "", corpo, "Anúncio publicado ✓");
+
+    enviar.disabled = false;
+
+    if (ok) { preencher(null); desenharLista(); }
+  });
+
+  cancelar.addEventListener("click", () => preencher(null));
+
+  preencher(null);
+  desenharLista();
+
+  const campo = (rotulo, input) => el("label", { class: "campo" }, el("span", {}, rotulo), input);
+
+  app.replaceChildren(
+    el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaServidores }, "← Voltar"),
+    el("h1", {}, "📢 Anúncios do site"),
+    el("p", { class: "legenda" }, `Aparecem como faixa no topo da página do Daily. Os ${d.visiveis} mais recentes que estiverem visíveis são mostrados; quem fecha um anúncio não o vê de novo.`),
+    el("div", { class: "secao" },
+      campo("Título", titulo),
+      campo("Texto", texto),
+      campo("Tipo", tipo),
+      el("div", { class: "grade-campos" }, campo("Link do botão", link), campo("Texto do botão", linkTexto)),
+      el("div", { class: "opcao" },
+        el("div", { class: "txt" }, el("b", {}, "Visível no site"), el("span", {}, "Desligado, o anúncio fica guardado mas não aparece.")),
+        el("label", { class: "interruptor" }, ativo, el("i"))),
+      el("div", { class: "acoes" }, enviar, cancelar),
+      el("h2", {}, "Seus anúncios"),
+      lista)
+  );
+}
+
 async function telaServidores() {
   app.replaceChildren(el("p", { class: "legenda" }, "Carregando seus servidores…"));
 
@@ -28,6 +141,7 @@ async function telaServidores() {
       el("span", {}, eu.nome),
       sair
     ),
+    ...(eu.dono ? [el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaAnuncios }, "📢 Anúncios do site")] : []),
     el("h1", {}, "Seus servidores"),
     el("p", { class: "legenda" }, "Servidores onde o bot está e você tem permissão de Administrador ou Gerenciar Servidor.")
   );
