@@ -249,12 +249,15 @@ function pilula(tipo, texto, detalhe) {
   alvo.replaceChildren(el("i", { "aria-hidden": "true" }), el("b", {}, texto), ...(detalhe ? [el("span", {}, "· " + detalhe)] : []));
 }
 
+const LINK_SERVIDOR = "https://discord.gg/fHV6nGFFyc";
+
 function heroi() {
   return el("section", { class: "heroi-daily" },
     el("div", { id: "pilula", class: "pilula espera", role: "status" }),
     el("small", { class: "sobre" }, "RECOMPENSA"),
     el("h1", { class: "titulo-daily" }, "DAILY"),
-    el("p", { class: "legenda" }, "Resgate moedas todo dia e suba no ranking do ", el("b", {}, "Yogiri Takatou"), "."));
+    el("p", { class: "legenda" }, "Resgate moedas todo dia e suba no ranking do ", el("b", {}, "Yogiri Takatou"), "."),
+    el("a", { class: "botao botao-pequeno botao-claro", href: LINK_SERVIDOR, target: "_blank", rel: "noopener noreferrer" }, "💬 Entrar no servidor"));
 }
 
 // Chances reais do sorteio (iguais às de painelDaily.js → sortearRecompensa)
@@ -294,6 +297,7 @@ function blocoInformacoes() {
     sanfona("Como funciona o daily?", [p("Entre com o Discord e clique em “Resgatar daily”. Você ganha uma quantia sorteada de moedas, uma vez por dia.")]),
     sanfona("Como gasto minhas moedas?", [p("Use /loja para comprar itens, /pay para mandar moedas a outra pessoa e /atm para ver o seu saldo.")]),
     sanfona("Como funciona o aviso por DM?", [p("Ao resgatar, o bot liga um aviso: depois das 00:00 você recebe uma DM dizendo que o próximo daily já está disponível. Dá para desligar na própria página.")]),
+    sanfona("Preciso de ajuda. Onde falo?", [p("Entre no servidor oficial do bot para tirar dúvidas, sugerir ideias e falar com a gente: "), el("a", { href: LINK_SERVIDOR, target: "_blank", rel: "noopener noreferrer", style: "color:var(--cor);font-weight:700" }, "discord.gg/fHV6nGFFyc")]),
     sanfona("Como apareço no ranking?", [p("O ranking de moedas é global e ordena pelo saldo. Quanto mais moedas, mais alto você fica.")]));
 }
 
