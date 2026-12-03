@@ -114,6 +114,7 @@ async function montarDaily() {
     d = await chamar("/api/daily");
   } catch {
     alvo.replaceChildren();
+    pilula("espera", "Indisponível", "tente de novo em instantes");
 
     return;
   }
@@ -138,6 +139,7 @@ async function montarDaily() {
   function desenharEstado() {
     if (d.disponivel) {
       estado.textContent = "🎁 Seu daily está disponível!";
+      pilula("ok", "Disponível agora", "Reseta à meia-noite");
 
       return;
     }
@@ -151,6 +153,7 @@ async function montarDaily() {
     }
 
     estado.textContent = `⏳ Próximo daily em ${formatarRestante(restante)}`;
+    pilula("espera", "Já coletado", `Reseta em ${formatarRestante(restante)}`);
   }
 
   desenharEstado();
@@ -186,10 +189,11 @@ async function montarDaily() {
       : "O aviso liga sozinho quando você resgatar o daily.";
 
   alvo.replaceChildren(
-    el("h1", {}, "🎁 Seu daily"),
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, `💰 Saldo: ${numero(d.saldo)} moedas`), el("span", {}, sequencia))),
     el("div", { class: "opcao daily-centro" }, estado, ...(botao ? [botao] : []), caixaResultado),
+    ...(d.disponivel ? [] : [el("div", { class: "opcao" },
+      el("div", { class: "txt" }, el("b", {}, "✅ Você já coletou hoje"), el("span", {}, "Volte amanhã depois das 00:00 (horário de Brasília) para uma nova coleta.")))]),
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, "🔔 Aviso por DM"), el("span", {}, dica)),
       el("label", { class: "interruptor" }, caixa, el("i")))
@@ -234,12 +238,103 @@ async function mostrarAnuncios() {
   } catch { /* sem anúncios: a página funciona igual */ }
 }
 
+// ---------- visual da página: título, pílula de status e informações ----------
+
+function pilula(tipo, texto, detalhe) {
+  const alvo = document.getElementById("pilula");
+
+  if (!alvo) return;
+
+  alvo.className = "pilula " + tipo;
+  alvo.replaceChildren(el("i", { "aria-hidden": "true" }), el("b", {}, texto), ...(detalhe ? [el("span", {}, "· " + detalhe)] : []));
+}
+
+function heroi() {
+  return el("section", { class: "heroi-daily" },
+    el("div", { id: "pilula", class: "pilula espera", role: "status" }),
+    el("small", { class: "sobre" }, "RECOMPENSA"),
+    el("h1", { class: "titulo-daily" }, "DAILY"),
+    el("p", { class: "legenda" }, "Resgate moedas todo dia e suba no ranking do ", el("b", {}, "Yogiri Takatou"), "."));
+}
+
+// Chances reais do sorteio (iguais às de painelDaily.js → sortearRecompensa)
+const FAIXAS_DAILY = [
+  ["100 – 500", 45],
+  ["501 – 2.000", 30],
+  ["2.001 – 5.000", 15],
+  ["5.001 – 10.000", 7],
+  ["10.001 – 20.000", 2.5],
+  ["20.001 – 25.000", 0.5]
+];
+
+function sanfona(titulo, conteudo, classe = "") {
+  return el("details", { class: "sanfona " + classe }, el("summary", {}, titulo), el("div", { class: "sanfona-corpo" }, ...conteudo));
+}
+
+function blocoInformacoes() {
+  const chances = el("div", { class: "chances" },
+    ...FAIXAS_DAILY.map(([faixa, pct]) => el("div", { class: "faixa" },
+      el("span", {}, `💰 ${faixa}`),
+      el("div", { class: "barra", "aria-hidden": "true" }, el("i", { style: `width:${Math.max(pct, 2)}%` })),
+      el("b", {}, pct.toLocaleString("pt-BR") + "%"))));
+
+  const p = texto => el("p", {}, texto);
+
+  return el("div", { class: "info-daily" },
+    sanfona("⚠️ Regras importantes", [
+      el("ul", {},
+        el("li", {}, "Um daily por dia. O dia vira à meia-noite, no horário de Brasília."),
+        el("li", {}, "Pegar em dias seguidos aumenta a sua sequência 🔥. Pulou um dia? A sequência recomeça do 1."),
+        el("li", {}, "Quem está proibido de usar o bot não consegue resgatar."),
+        el("li", {}, "As moedas são suas em todos os servidores onde o bot está."))
+    ], "regras"),
+    el("h2", { class: "rotulo" }, "CHANCES DA RECOMPENSA"),
+    chances,
+    el("h2", { class: "rotulo" }, "PERGUNTAS FREQUENTES"),
+    sanfona("Como funciona o daily?", [p("Entre com o Discord e clique em “Resgatar daily”. Você ganha uma quantia sorteada de moedas, uma vez por dia.")]),
+    sanfona("Como gasto minhas moedas?", [p("Use /loja para comprar itens, /pay para mandar moedas a outra pessoa e /atm para ver o seu saldo.")]),
+    sanfona("Como funciona o aviso por DM?", [p("Ao resgatar, o bot liga um aviso: depois das 00:00 você recebe uma DM dizendo que o próximo daily já está disponível. Dá para desligar na própria página.")]),
+    sanfona("Como apareço no ranking?", [p("O ranking de moedas é global e ordena pelo saldo. Quanto mais moedas, mais alto você fica.")]));
+}
+
+async function montarTop() {
+  const alvo = document.getElementById("top-daily");
+
+  if (!alvo) return;
+
+  let dados;
+
+  try {
+    dados = await chamar("/api/daily/top");
+  } catch {
+    return;
+  }
+
+  if (!dados.top?.length) return;
+
+  alvo.replaceChildren(
+    el("h2", { class: "rotulo" }, "TOP DE MOEDAS"),
+    ...dados.top.map((u, i) => el("div", { class: "linha-top" + (i === 0 ? " primeiro" : "") },
+      el("b", { class: "pos" }, ["🥇", "🥈", "🥉"][i] || `#${i + 1}`),
+      u.avatar ? el("img", { src: u.avatar, alt: "", width: 40, height: 40, loading: "lazy" }) : el("div", { class: "sem-icone" }, iniciais(u.nome)),
+      el("span", { class: "nome" }, u.nome),
+      el("b", { class: "saldo" }, `💰 ${numero(u.saldo)}`))));
+}
+
 function tela() {
   clearInterval(relogio);
 
-  if (!logado()) return telaLogin(app, "Autorize o aplicativo para resgatar o seu daily.");
+  if (!logado()) {
+    app.replaceChildren(heroi(), el("div", { id: "login-daily" }), blocoInformacoes());
+    pilula("espera", "Entre para resgatar", "é rápido, só o Discord");
+    telaLogin(document.getElementById("login-daily"), "Autorize o aplicativo para resgatar o seu daily.");
+    document.querySelector("#login-daily h1")?.remove();
 
-  app.replaceChildren(el("div", { id: "daily" }));
+    return;
+  }
+
+  app.replaceChildren(heroi(), el("div", { id: "daily" }), el("div", { id: "top-daily" }), blocoInformacoes());
+  montarTop();
 
   return montarDaily();
 }
