@@ -530,6 +530,14 @@ function tratar(req, res) {
             return json(res, 200, await painelDaily.status(s.id));
         }
 
+        if (caminho === "/api/daily/top" && req.method === "GET") {
+            const s = usuarioDaRequisicao(req);
+
+            if (!s) return json(res, 401, { erro: "Faça login de novo." });
+
+            return json(res, 200, { top: await painelDaily.top(client) });
+        }
+
         if (caminho === "/api/daily/resgatar" && req.method === "POST") {
             const s = usuarioDaRequisicao(req);
 

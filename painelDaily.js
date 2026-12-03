@@ -414,7 +414,33 @@ function iniciarNotificacoes(client) {
     setInterval(() => verificarNotificacoes(client), VERIFICAR_A_CADA_MS);
 }
 
+// =====================================================
+// 🏆 TOP DE MOEDAS (aparece no site, só para quem está logado)
+// =====================================================
+
+async function top(client, limite = 5) {
+    const [linhas] = await mysqlPool.query(
+        "SELECT id, COALESCE(saldo, 0) AS saldo FROM usuarios ORDER BY saldo DESC, id ASC LIMIT ?",
+        [limite]
+    );
+
+    return Promise.all(linhas.map(async l => {
+        let usuario = null;
+
+        try {
+            usuario = await client?.users?.fetch(l.id);
+        } catch { /* usuário não encontrado: mostra sem nome */ }
+
+        return {
+            nome: usuario?.globalName || usuario?.username || "Usuário",
+            avatar: usuario?.displayAvatarURL?.({ extension: "png", size: 64 }) || null,
+            saldo: Number(l.saldo)
+        };
+    }));
+}
+
 module.exports = {
+    top,
     status,
     resgatar,
     definirNotificacao,
