@@ -45,6 +45,32 @@ const SITE_PATH = process.env.SITE_PATH || "/-MIGUELGAMEBP-bot/";
 // dono do bot: o único que mexe nos anúncios do site
 const DONO_ID = String(process.env.DONO_ID || "1124140396516225044");
 
+// Dono = o ID acima OU quem é dono do aplicativo no Discord Developer Portal
+// (inclusive membros do time, se o bot pertencer a um time).
+let donosDoApp = { ids: new Set(), em: 0 };
+
+async function ehDono(id) {
+    id = String(id);
+
+    if (id === DONO_ID) return true;
+
+    try {
+        if (Date.now() - donosDoApp.em > 10 * 60 * 1000 && client?.application) {
+            const app = await client.application.fetch();
+            const ids = new Set();
+
+            if (app.owner?.members) for (const m of app.owner.members.values()) ids.add(String(m.id ?? m.user?.id));
+            else if (app.owner?.id) ids.add(String(app.owner.id));
+
+            if (app.owner?.ownerId) ids.add(String(app.owner.ownerId));
+
+            donosDoApp = { ids, em: Date.now() };
+        }
+    } catch { /* sem acesso: vale só o DONO_ID */ }
+
+    return donosDoApp.ids.has(id);
+}
+
 const REDIRECT_URI = `${API_URL}/auth/callback`;
 
 const SESSAO_MS = 30 * 24 * 60 * 60 * 1000; // fica logado por 30 dias
@@ -517,7 +543,7 @@ function tratar(req, res) {
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
 
-            return json(res, 200, { id: s.id, nome: s.nome, avatar: s.avatar, dono: String(s.id) === DONO_ID });
+            return json(res, 200, { id: s.id, nome: s.nome, avatar: s.avatar, dono: await ehDono(s.id) });
         }
 
         if (req.method === "GET" && caminho === "/api/guilds") return listarServidores(req, res);
@@ -820,7 +846,7 @@ function tratar(req, res) {
             const s = usuarioDaRequisicao(req);
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
-            if (String(s.id) !== DONO_ID) return json(res, 403, { erro: "Só o dono do bot pode mexer nos anúncios." });
+            if (!(await ehDono(s.id))) return json(res, 403, { erro: "Só o dono do bot pode mexer nos anúncios." });
 
             let r = null;
 
