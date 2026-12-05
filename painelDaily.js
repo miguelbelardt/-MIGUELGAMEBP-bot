@@ -88,7 +88,7 @@ function sortearRecompensa() {
     if (sorteio < 97) return Math.floor(Math.random() * 5000) + 5001;
     if (sorteio < 99.5) return Math.floor(Math.random() * 10000) + 10001;
 
-    return Math.floor(Math.random() * 5000) + 20001;
+    return Math.floor(Math.random() * 10000) + 20001;
 }
 
 // =====================================================
