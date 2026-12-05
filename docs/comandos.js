@@ -280,6 +280,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "info",
+    "Informações sobre o bot (igual ao botinfo).",
+    0
+   ],
+   [
     "lembrete",
     "Cria lembretes: o bot te avisa depois.",
     0
