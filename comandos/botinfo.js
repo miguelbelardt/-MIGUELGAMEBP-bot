@@ -49,7 +49,8 @@ const COR = 0x5865F2;
 const INSPIRACOES = [
     { nome: "Zooukou", id: "1558458296514379796" },
     { nome: "Loritta", id: "297153970613387264" },
-    { nome: "Carl-bot", id: "235148962103951360" }
+    { nome: "Carl-bot", id: "235148962103951360" },
+    { nome: "Apolo", id: "1066094883573600307" }
 ];
 
 const USAR_MENCAO = true;
