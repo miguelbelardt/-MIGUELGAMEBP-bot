@@ -55,10 +55,32 @@ const INSPIRACOES = [
 
 const USAR_MENCAO = true;
 
-function listarInspiracoes() {
+// IDs que o Discord realmente reconhece (preenchido por conferirInspiracoes).
+// Se um ID não existir, em vez de aparecer <@123...> cru, mostra o nome em negrito.
+const idsValidos = new Set();
+let inspiracoesConferidas = false;
+
+async function conferirInspiracoes(client) {
+    if (inspiracoesConferidas) return;
+
+    for (const bot of INSPIRACOES) {
+        try {
+            await client.users.fetch(bot.id);
+            idsValidos.add(bot.id);
+        } catch (erro) {
+            console.warn(
+                `⚠️ /botinfo: o ID de "${bot.nome}" (${bot.id}) não foi encontrado no Discord. Confira o ID.`
+            );
+        }
+    }
+
+    inspiracoesConferidas = true;
+}
+
+function listarInspiracoes(emDM = false) {
     const itens =
         INSPIRACOES.map(bot =>
-            USAR_MENCAO
+            USAR_MENCAO && !emDM && idsValidos.has(bot.id)
                 ? `<@${bot.id}>`
                 : `**${bot.nome}**`
         );
@@ -153,7 +175,7 @@ async function pegarCriador(client) {
 // 🤖 MONTAR EMBED
 // =====================================================
 
-function criarEmbed(client, latenciaResposta, criador) {
+function criarEmbed(client, latenciaResposta, criador, emDM = false) {
     const bot = client.user;
 
     const criadoEm =
@@ -188,7 +210,7 @@ function criarEmbed(client, latenciaResposta, criador) {
                 `Olá! Eu sou o **${nomeBot()}**, um bot feito por ${criador || CRIADOR_PADRAO} ` +
                 `para deixar o servidor mais divertido e organizado, com economia, XP, tickets, ` +
                 `sorteios, registro, calls personalizadas, boas-vindas e muito mais.\n\n` +
-                `✨ Fui inspirado em bots incríveis como ${listarInspiracoes()}.`
+                `✨ Fui inspirado em bots incríveis como ${listarInspiracoes(emDM)}.`
             )
             .setThumbnail(
                 bot.displayAvatarURL({
@@ -276,12 +298,13 @@ function criarEmbed(client, latenciaResposta, criador) {
 // 💬 MONTAR RESPOSTA (EMBED + BANNER)
 // =====================================================
 
-function criarResposta(client, latenciaResposta, criador) {
+function criarResposta(client, latenciaResposta, criador, emDM = false) {
     const embed =
         criarEmbed(
             client,
             latenciaResposta,
-            criador
+            criador,
+            emDM
         );
 
     const resposta = {
@@ -323,6 +346,7 @@ module.exports = {
     formatarTempo,
     pegarCriador,
     listarInspiracoes,
+    conferirInspiracoes,
 
     async execute(interaction) {
         try {
@@ -332,11 +356,14 @@ module.exports = {
                     Date.now() - interaction.createdTimestamp
                 );
 
+            await conferirInspiracoes(interaction.client);
+
             await interaction.reply(
                 criarResposta(
                     interaction.client,
                     latencia,
-                    await pegarCriador(interaction.client)
+                    await pegarCriador(interaction.client),
+                    !interaction.guild
                 )
             );
 
@@ -363,11 +390,14 @@ module.exports = {
                     Date.now() - message.createdTimestamp
                 );
 
+            await conferirInspiracoes(message.client);
+
             await message.reply(
                 criarResposta(
                     message.client,
                     latencia,
-                    await pegarCriador(message.client)
+                    await pegarCriador(message.client),
+                    !message.guild
                 )
             );
 
