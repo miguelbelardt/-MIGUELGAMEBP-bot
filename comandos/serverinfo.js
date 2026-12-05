@@ -362,6 +362,14 @@ module.exports = {
     escolherServidor,
 
     async execute(interaction) {
+        // só funciona dentro de servidores (não na DM)
+        if (!interaction.guild) {
+            return interaction.reply({
+                content: "❌ Este comando só pode ser usado em servidores.",
+                ephemeral: true
+            }).catch(() => { });
+        }
+
         try {
             const escolha =
                 await escolherServidor(
@@ -406,6 +414,13 @@ module.exports = {
     },
 
     async handlePrefix(message, args = []) {
+        // só funciona dentro de servidores (não na DM)
+        if (!message.guild) {
+            return message.reply(
+                "❌ Este comando só pode ser usado em servidores."
+            ).catch(() => { });
+        }
+
         try {
             const escolha =
                 await escolherServidor(
