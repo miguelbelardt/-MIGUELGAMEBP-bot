@@ -287,3 +287,7 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .linha-top img{border-radius:50%;flex:none}
 .linha-top .nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .linha-top .saldo{color:var(--cor2);white-space:nowrap}
+
+/* logo do bot no topo */
+.logo-bot{width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:2px}
+.marca{display:inline-flex;align-items:center;gap:8px}
