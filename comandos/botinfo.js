@@ -25,7 +25,7 @@ const path = require("path");
 // Se não tiver nenhum dos dois, o /botinfo funciona
 // normalmente, só que sem o banner.
 
-const BANNER_URL = "https://cdn.discordapp.com/attachments/1274464188432912425/1559895402583691284/botinfo-banner.png?ex=6ad0bd4d&is=6acf6bcd&hm=fb3a904ffd005609291d9232c8190556d394dcfc272cefdd876802810e0834a4&";
+const BANNER_URL = "https://miguelbelardt.github.io/-MIGUELGAMEBP-bot/botinfo-banner.png";
 
 const BANNER_NOME = "botinfo-banner.png";
 
