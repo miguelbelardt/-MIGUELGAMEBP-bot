@@ -85,6 +85,7 @@ const SECOES = [
             pay: "Envia moedas para outro usuário.",
             "moedas-ranking": "Ranking de quem tem mais moedas.",
             premium: "Compra ou renova o premium.",
+            "premium-servidor": "Premium do servidor: +20% moedas e multiplicador de XP.",
             xp: "Mostra o XP de um usuário.",
             "ver-xp": "Mostra o XP de um usuário.",
             "xp-ranking": "Ranking de XP, global ou do servidor.",
