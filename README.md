@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🌙 Yogiri Takatou
+# 🌙 Kagemi
 
 **Bot de Discord completo, em português: economia, XP, música, tickets, sorteios, convites e moderação.**
 
