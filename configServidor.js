@@ -26,6 +26,7 @@ const {
 } = require("discord.js");
 
 const { mysqlPool } = require("./database/database.js");
+const { getPremiumServidor } = require("./database/premiumServidor.js");
 
 // =====================================================
 // 🎛️ OPÇÕES (chave = nome da coluna no banco)
@@ -346,6 +347,10 @@ async function tratar(interaction) {
         const m = Number(interaction.values?.[0]);
 
         if (!MULTIPLICADORES.includes(m)) return negar(interaction, "Valor inválido.");
+
+        const premium = await getPremiumServidor(guildId).catch(() => ({ ativo: false }));
+
+        if (!premium.ativo) return negar(interaction, "O multiplicador de XP é exclusivo de servidores Premium. Use /premium-servidor.");
 
         await definir(guildId, "multiplicador_xp", m);
     } else if (acao === "canal") {
