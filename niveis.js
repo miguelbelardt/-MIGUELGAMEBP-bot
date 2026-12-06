@@ -18,6 +18,7 @@ const {
 
 const configUsuario = require("./configUsuario.js");
 const configServidor = require("./configServidor.js");
+const { getPremiumServidor } = require("./database/premiumServidor.js");
 
 let canvasLib = null;
 
@@ -111,11 +112,14 @@ function iniciar(client) {
                 }
             }
 
+            // O multiplicador de XP do servidor só vale se o servidor tiver Premium
+            const premiumServidor = await getPremiumServidor(mensagem.guild.id).catch(() => ({ ativo: false }));
+
             const ganho = Math.max(
                 1,
                 Math.round(
                     (XP_MINIMO + Math.floor(Math.random() * (XP_MAXIMO - XP_MINIMO + 1))) *
-                    configDoServidor.multiplicador_xp
+                    (premiumServidor.ativo ? configDoServidor.multiplicador_xp : 1)
                 )
             );
 

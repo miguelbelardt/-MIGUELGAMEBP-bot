@@ -36,7 +36,9 @@ const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
 const painelAutorole = require("./painelAutorole.js");
+const painelPremiumServidor = require("./painelPremiumServidor.js");
 const anuncios = require("./anuncios.js");
+const { getPremiumServidor } = require("./database/premiumServidor.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -394,6 +396,7 @@ async function lerConfig(guild) {
         canal_nivel: config.canal_nivel,
         multiplicador_xp: config.multiplicador_xp,
         multiplicadores: [0.5, 1, 1.5, 2, 3],
+        premium: (await getPremiumServidor(guild.id).catch(() => ({ ativo: false }))).ativo,
         canais: canaisDeTexto(guild)
     };
 }
@@ -426,6 +429,10 @@ async function salvarConfig(guild, corpo) {
         } else if (chave === "multiplicador_xp") {
             if (![0.5, 1, 1.5, 2, 3].includes(Number(valor))) {
                 return { erro: "Multiplicador inválido." };
+            }
+
+            if (!(await getPremiumServidor(guild.id).catch(() => ({ ativo: false }))).ativo) {
+                return { erro: "O multiplicador de XP é exclusivo de servidores Premium." };
             }
 
             alteracoes.push([chave, Number(valor)]);
@@ -876,6 +883,26 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, await painelAutorole.ler(guild));
+        }
+
+        const ps = caminho.match(/^\/api\/guilds\/(\d+)\/premium$/);
+
+        if (ps) {
+            const guild = await guildAutorizada(req, res, ps[1]);
+
+            if (!guild) return;
+
+            const sessao = usuarioDaRequisicao(req);
+
+            if (req.method === "POST") {
+                const r = await painelPremiumServidor.comprar(guild, sessao.id);
+
+                if (r?.erro) return json(res, 400, r);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, await painelPremiumServidor.ler(guild, sessao.id));
         }
 
         return json(res, 404, { erro: "Rota não encontrada." });
