@@ -25,9 +25,9 @@ const path = require("path");
 // Se não tiver nenhum dos dois, o /botinfo funciona
 // normalmente, só que sem o banner.
 
-const BANNER_URL = "https://miguelbelardt.github.io/-MIGUELGAMEBP-bot/botinfo-banner.png";
+const BANNER_URL = "https://miguelbelardt.github.io/-MIGUELGAMEBP-bot/botinfo-banner.jpg";
 
-const BANNER_NOME = "botinfo-banner.png";
+const BANNER_NOME = "botinfo-banner.jpg";
 
 const BANNER_CAMINHO =
     path.join(
