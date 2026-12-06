@@ -174,7 +174,8 @@ const SECOES = [
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
-  { chave: "autorole", emoji: "🤖", nome: "Autorole" }
+  { chave: "autorole", emoji: "🤖", nome: "Autorole" },
+  { chave: "premium", emoji: "💎", nome: "Premium" }
 ];
 
 async function telaServidor(id, secaoInicial = "geral") {
@@ -265,7 +266,8 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "youtube") await secaoYouTube(id, conteudo);
       else if (chave === "registro") await secaoRegistro(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
-      else await secaoAutorole(id, conteudo);
+      else if (chave === "autorole") await secaoAutorole(id, conteudo);
+      else await secaoPremium(id, conteudo);
     } catch (e) {
       if (logado()) conteudo.replaceChildren(el("div", { class: "aviso erro" }, e.message));
     }
@@ -325,6 +327,7 @@ async function secaoGeral(id, cfg, alvo) {
     ...cfg.multiplicadores.map(m => el("option", { value: String(m) }, "x" + String(m).replace(".", ",")))
   );
   mult.value = String(cfg.multiplicador_xp);
+  if (!cfg.premium) mult.disabled = true;
 
   let multAtual = mult.value;
   mult.addEventListener("change", () => {
@@ -2585,6 +2588,49 @@ async function secaoAutorole(id, alvo) {
   );
 }
 
+
+async function secaoPremium(id, alvo) {
+  const base = `/api/guilds/${id}/premium`;
+  let d = await chamar(base);
+
+  const fmt = n => Number(n).toLocaleString("pt-BR");
+  const botao = el("button", { class: "botao", type: "button" }, `💎 Comprar por ${fmt(d.preco)} moedas`);
+
+  botao.addEventListener("click", async () => {
+    if (!confirm(`Comprar ${d.dias} dias de Premium para este servidor por ${fmt(d.preco)} moedas? As moedas saem do seu saldo.`)) return;
+
+    botao.disabled = true;
+
+    try {
+      d = await chamar(base, { method: "POST" });
+      aviso("Premium ativado ✓");
+      desenhar();
+    } catch (e) {
+      aviso(e.message, true);
+    } finally {
+      botao.disabled = false;
+    }
+  });
+
+  function desenhar() {
+    const situacao = d.ativo
+      ? el("div", { class: "aviso" }, `✅ Premium ativo até ${new Date(d.expiraEm).toLocaleString("pt-BR")}. Comprar de novo soma mais ${d.dias} dias.`)
+      : el("div", { class: "aviso erro" }, "Este servidor ainda não tem Premium.");
+
+    alvo.replaceChildren(
+      el("p", { class: "legenda" }, "O Premium do servidor dá bônus a todos os membros. Quem compra paga com as próprias moedas."),
+      situacao,
+      el("div", { class: "cartao-embed bloco" },
+        el("b", {}, "Benefícios"),
+        el("span", {}, `🪙 +${d.bonusMoedas}% de moedas no /trabalhar`),
+        el("span", {}, "✨ Multiplicador de XP do servidor liberado (aba Geral)")),
+      el("p", { class: "legenda" }, `Duração: ${d.dias} dias · Seu saldo: ${fmt(d.saldo)} moedas`),
+      el("div", { class: "acoes" }, botao)
+    );
+  }
+
+  desenhar();
+}
 
 function tela() {
   if (!logado()) return telaLogin(app, "Autorize o aplicativo para configurar o bot nos servidores onde você é administrador.");

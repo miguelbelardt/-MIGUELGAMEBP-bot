@@ -46,6 +46,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "premium-servidor",
+    "Veja ou compre o Premium do servidor (+20% moedas e multiplicador de XP).",
+    0
+   ],
+   [
     "moedas-ranking",
     "Ranking de quem tem mais moedas.",
     0
