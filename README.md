@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🌙 Kagemi
+# 🌙 Zylvekai
 
 **Bot de Discord completo, em português: economia, XP, música, tickets, sorteios, convites e moderação.**
 
