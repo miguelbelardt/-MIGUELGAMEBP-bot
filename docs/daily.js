@@ -256,7 +256,7 @@ function heroi() {
     el("div", { id: "pilula", class: "pilula espera", role: "status" }),
     el("small", { class: "sobre" }, "RECOMPENSA"),
     el("h1", { class: "titulo-daily" }, "DAILY"),
-    el("p", { class: "legenda" }, "Resgate moedas todo dia e suba no ranking do ", el("b", {}, "Kagemi"), "."),
+    el("p", { class: "legenda" }, "Resgate moedas todo dia e suba no ranking do ", el("b", {}, "Zylvekai"), "."),
     el("a", { class: "botao botao-pequeno botao-claro", href: LINK_SERVIDOR, target: "_blank", rel: "noopener noreferrer" }, "💬 Entrar no servidor"));
 }
 
