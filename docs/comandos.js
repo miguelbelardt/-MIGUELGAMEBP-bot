@@ -59,6 +59,11 @@ window.CATEGORIAS = [
     "dar-premium",
     "Dá dias de premium a um usuário.",
     1
+   ],
+   [
+    "dar-premium-servidor",
+    "Dá dias de Premium a um servidor.",
+    1
    ]
   ]
  },
