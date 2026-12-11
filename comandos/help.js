@@ -17,7 +17,7 @@ const DONO_ID = "1124140396516225044";
 // só aparecem na ajuda para eles.
 const SO_ADM = new Set([
     "add-xp", "adicionar-xp", "remove-xp", "set-xp",
-    "dar-adm", "dar-premium", "say-adm", "ban-bot"
+    "dar-adm", "dar-premium", "dar-premium-servidor", "say-adm", "ban-bot"
 ]);
 
 const PREFIXO = "'";
@@ -162,6 +162,7 @@ const SECOES = [
             clear: "Apaga mensagens do canal.",
             "dar-adm": "Dá ou remove a permissão de ADM do bot.",
             "dar-premium": "Dá dias de premium a um usuário.",
+            "dar-premium-servidor": "Dá dias de Premium a um servidor.",
             "set-xp": "Define o XP de um usuário.",
             "add-xp": "Adiciona XP a um usuário.",
             "adicionar-xp": "Adiciona XP a um usuário.",
