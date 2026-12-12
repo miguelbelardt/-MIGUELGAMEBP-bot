@@ -638,6 +638,11 @@ async function secaoTickets(id, servidor, alvo) {
       ...[1, 2, 3, 4, 5].map(n => el("option", { value: String(n) }, `${n} ticket${n > 1 ? "s" : ""}`)));
     limite.value = String(c.limite_tickets);
 
+    const estiloPainel = el("select", { "aria-label": "Estilo do painel" },
+      el("option", { value: "embed" }, "Embed (clássico)"),
+      el("option", { value: "v2" }, "Componentes V2 (cartão)"));
+    estiloPainel.value = c.estilo_painel === "v2" ? "v2" : "embed";
+
     const botaoPublicar = el("button", { class: "botao", type: "button" },
       c.publicado ? "📤 Atualizar painel no canal" : "📤 Publicar painel no canal");
 
@@ -658,6 +663,7 @@ async function secaoTickets(id, servidor, alvo) {
       linhaSelect("🧩 Modelo do painel", "Qual modelo aparece no painel (crie na aba Modelos).", seletor(dados.modelos.map(m => ({ id: m.id, nome: m.nome })), c.modelo_id, "— escolha um modelo —"), "modelo_id"),
       linhaSelect("📢 Canal do painel", "Se trocar, o painel antigo é apagado.", seletor(dados.canais.map(x => ({ id: x.id, nome: "#" + x.nome })), c.canal_painel_id, "— escolha um canal —"), "canal_painel_id"),
       linhaSelect("📁 Categoria dos tickets", "Onde os canais dos tickets são criados.", seletor(dados.categorias, c.categoria_id, "— escolha uma categoria —"), "categoria_id"),
+      linhaSelect("🎨 Estilo do painel", "Ao trocar, clique em “Atualizar painel”: o painel antigo é apagado e um novo é enviado no formato escolhido.", estiloPainel, "estilo_painel"),
       linhaSelect("👥 Cargo mencionado", "Cargo avisado quando um ticket abre (opcional).", seletor(dados.cargos.map(x => ({ id: x.id, nome: "@" + x.nome })), c.cargo_mencao_id, "Nenhum"), "cargo_mencao_id"),
       linhaInterruptor("🔢 Número no nome do canal", "Ex.: ticket-0012.", "contador_nome"),
       linhaResetContador(c),
@@ -1219,7 +1225,7 @@ async function secaoSorteios(id, alvo) {
   function editor() {
     const novo = editando === "novo";
     const s = novo
-      ? { canal_id: "", titulo: "", descricao: "", premio: "", cor: "#5865F2", vencedores: 1, data: "", horario: "", mostrar_participantes: false, autor_nome: "", autor_icone: "", imagem: "", thumbnail: "", rodape: "", rodape_icone: "" }
+      ? { canal_id: "", titulo: "", descricao: "", premio: "", cor: "#5865F2", vencedores: 1, data: "", horario: "", mostrar_participantes: false, estilo: "embed", autor_nome: "", autor_icone: "", imagem: "", thumbnail: "", rodape: "", rodape_icone: "" }
       : dados.lista.find(x => x.id === editando);
 
     if (!s) { editando = null; lista(); return; }
@@ -1245,6 +1251,13 @@ async function secaoSorteios(id, alvo) {
       ...dados.canais.map(x => el("option", { value: x.id }, "#" + x.nome)));
     canal.value = s.canal_id || "";
     if (!novo) canal.disabled = true;
+
+    const estilo = el("select", { "aria-label": "Estilo da mensagem" },
+      el("option", { value: "embed" }, "Embed (clássico)"),
+      el("option", { value: "v2" }, "Componentes V2 (cartão)"));
+    estilo.value = s.estilo === "v2" ? "v2" : "embed";
+    if (!novo) estilo.disabled = true;
+    campos.estilo = () => estilo.value;
 
     const cor = el("input", { type: "color", "aria-label": "Cor do embed" });
     cor.value = s.cor.toLowerCase();
@@ -1308,6 +1321,7 @@ async function secaoSorteios(id, alvo) {
       el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "🏆 Vencedores"), el("span", {}, "De 1 a 20.")), venc),
       el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "📅 Data de encerramento")), data),
       el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "⏰ Horário (Brasília)")), hora),
+      el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "🧩 Estilo da mensagem"), el("span", {}, novo ? "Não dá para trocar depois de enviado." : "Definido na criação: o Discord não troca o formato de uma mensagem já enviada.")), estilo),
       interruptor("mostrar_participantes", "Botão para ver os participantes"),
       ...(novo ? [interruptor("marcar_everyone", "Marcar @everyone", "O bot precisa da permissão de mencionar @everyone no canal.")] : []),
       el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "🎨 Cor do embed")), cor),
