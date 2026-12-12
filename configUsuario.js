@@ -13,7 +13,6 @@
 
 const {
     Events,
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
@@ -21,6 +20,7 @@ const {
 } = require("discord.js");
 
 const { mysqlPool } = require("./database/database.js");
+const { cartao, enviarV2 } = require("./v2.js");
 
 // =====================================================
 // 🎛️ OPÇÕES (chave = nome da coluna no banco)
@@ -147,28 +147,18 @@ async function restaurar(userId) {
 // =====================================================
 
 function painel(userId, config) {
-    const linhas = CHAVES.map(chave => {
+    // Cada opção vira um texto com o botão de ligar/desligar ao lado
+    const opcoes = CHAVES.map(chave => {
         const o = OPCOES[chave];
 
-        return `${config[chave] ? "🟢" : "🔴"} ${o.emoji} **${o.nome}**\n┗ ${o.descricao}`;
+        return {
+            secao: `${config[chave] ? "🟢" : "🔴"} ${o.emoji} **${o.nome}**\n${o.descricao}`,
+            botao: new ButtonBuilder()
+                .setCustomId(`${PREFIXO_BOTAO}${chave}_${userId}`)
+                .setLabel(config[chave] ? "Ligado" : "Desligado")
+                .setStyle(config[chave] ? ButtonStyle.Success : ButtonStyle.Secondary)
+        };
     });
-
-    const embed = new EmbedBuilder()
-        .setColor(0x5865F2)
-        .setTitle("⚙️ Suas configurações")
-        .setDescription(
-            "Clique nos botões para **ligar** ou **desligar** cada opção. " +
-            "Só vale para você.\n\n" + linhas.join("\n\n")
-        )
-        .setFooter({ text: "🟢 ligado • 🔴 desligado" });
-
-    const botoes = CHAVES.map(chave =>
-        new ButtonBuilder()
-            .setCustomId(`${PREFIXO_BOTAO}${chave}_${userId}`)
-            .setLabel(OPCOES[chave].curto)
-            .setEmoji(OPCOES[chave].emoji)
-            .setStyle(config[chave] ? ButtonStyle.Success : ButtonStyle.Secondary)
-    );
 
     const rodape = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -178,10 +168,19 @@ function painel(userId, config) {
             .setStyle(ButtonStyle.Danger)
     );
 
-    return {
-        embeds: [embed],
-        components: [new ActionRowBuilder().addComponents(botoes), rodape]
-    };
+    return enviarV2(
+        cartao({
+            cor: 0x5865F2,
+            itens: [
+                "# ⚙️ Suas configurações\nClique nos botões para **ligar** ou **desligar** cada opção. Só vale para você.",
+                "---",
+                ...opcoes,
+                "---",
+                rodape,
+                "-# 🟢 ligado • 🔴 desligado"
+            ]
+        })
+    );
 }
 
 async function abrirPainel(userId) {

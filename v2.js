@@ -17,6 +17,7 @@ const {
     TextDisplayBuilder,
     SeparatorBuilder,
     SeparatorSpacingSize,
+    SectionBuilder,
     MessageFlags
 } = require("discord.js");
 
@@ -25,7 +26,8 @@ const SEM_MENCOES = { parse: [], repliedUser: false };
 // Limite do Discord: 4000 caracteres de texto somados na mensagem
 const LIMITE_TEXTO = 4000;
 
-// itens: texto (string), "---" (linha separadora) ou uma ActionRowBuilder.
+// itens: texto (string), "---" (linha separadora), uma ActionRowBuilder
+// ou { secao: "texto", botao: ButtonBuilder } (texto com um botão ao lado).
 function cartao({ cor, itens }) {
     const c = new ContainerBuilder();
 
@@ -40,6 +42,12 @@ function cartao({ cor, itens }) {
             );
         } else if (typeof item === "string") {
             c.addTextDisplayComponents(new TextDisplayBuilder().setContent(item.slice(0, LIMITE_TEXTO)));
+        } else if (item.secao !== undefined) {
+            c.addSectionComponents(
+                new SectionBuilder()
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(String(item.secao).slice(0, LIMITE_TEXTO)))
+                    .setButtonAccessory(item.botao)
+            );
         } else {
             c.addActionRowComponents(item);
         }
