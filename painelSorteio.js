@@ -55,6 +55,7 @@ function descrever(s, inscritos) {
         premio: s.premio || "",
         vencedores: Number(s.vencedores) || 1,
         mostrar_participantes: !!Number(s.mostrar_participantes),
+        estilo: s.estilo === "v2" ? "v2" : "embed",
         data,
         horario,
         encerra_em: Number(s.encerra_em),
@@ -119,6 +120,10 @@ function validar(guild, corpo, completo) {
             if (typeof valor !== "boolean") return { erro: `Valor inválido em "${chave}".` };
 
             novo[chave] = valor;
+        } else if (chave === "estilo") {
+            if (valor !== "embed" && valor !== "v2") return { erro: "Estilo inválido." };
+
+            novo.estilo = valor;
         } else if (chave === "canal_id") {
             if (typeof valor !== "string" || !ehTexto(guild.channels.cache.get(valor))) return { erro: "Escolha um canal válido." };
 
@@ -172,6 +177,7 @@ function paraConfig(guild, usuarioId, d) {
         vencedores: Number(d.vencedores) || 1,
         mostrarParticipantes: !!d.mostrar_participantes,
         marcarEveryone: !!d.marcar_everyone,
+        estilo: d.estilo === "v2" ? "v2" : "embed",
         data,
         horario
     });
@@ -208,10 +214,13 @@ async function criar(guild, corpo, usuarioId) {
         await sorteio._painel.salvarExtrasSorteio(criado.id, String(guild.id), config);
 
         const mensagem = await canal.send({
-            content: marcarEveryone ? "@everyone 🎁 **Novo sorteio!** Entre no botão abaixo." : undefined,
-            embeds: [sorteio._painel.criarEmbedPreview(config)],
-            components: sorteio._painel.criarBotoesSorteio(criado.id, 0, config.mostrarParticipantes, false),
-            allowedMentions: marcarEveryone ? { parse: ["everyone"] } : { parse: [] }
+            allowedMentions: marcarEveryone ? { parse: ["everyone"] } : { parse: [] },
+            ...sorteio._painel.montarMensagemSorteio(config, {
+                id: criado.id,
+                quantidade: 0,
+                mostrarParticipantes: config.mostrarParticipantes,
+                everyone: marcarEveryone
+            })
         });
 
         await mysqlPool.query("UPDATE sorteios SET mensagem_id = ? WHERE id = ?", [mensagem.id, criado.id]);
@@ -246,6 +255,13 @@ async function salvar(guild, id, corpo) {
 
         delete corpo.canal_id;
         delete corpo.marcar_everyone;
+    }
+
+    // O formato da mensagem (embed/V2) não muda depois de enviada
+    if (corpo && typeof corpo === "object" && "estilo" in corpo) {
+        if (corpo.estilo !== (s.estilo === "v2" ? "v2" : "embed")) return { erro: "Não dá para trocar o estilo de um sorteio já enviado." };
+
+        delete corpo.estilo;
     }
 
     const v = validar(guild, corpo, false);

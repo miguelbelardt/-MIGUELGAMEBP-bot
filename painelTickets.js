@@ -162,6 +162,7 @@ function normalizarConfig(c) {
         avaliacao: !!Number(r.avaliacao),
         pedir_motivo_fechar: r.pedir_motivo_fechar === undefined || r.pedir_motivo_fechar === null ? true : !!Number(r.pedir_motivo_fechar),
         canal_transcricao_id: r.canal_transcricao_id || null,
+        estilo_painel: r.estilo_painel === "v2" ? "v2" : "embed",
         publicado: !!r.mensagem_painel_id,
         configurado: !!Number(r.configurado)
     };
@@ -218,6 +219,10 @@ async function salvarConfig(guild, corpo) {
             if (!Number.isInteger(valor) || valor < 1 || valor > 5) return { erro: "O limite precisa ser de 1 a 5." };
 
             novo[chave] = valor;
+        } else if (chave === "estilo_painel") {
+            if (valor !== "embed" && valor !== "v2") return { erro: "Estilo inválido." };
+
+            novo.estilo_painel = valor;
         } else if (chave === "modelo_id") {
             if (valor === null || valor === "") {
                 novo.modelo_id = null;

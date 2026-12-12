@@ -18,6 +18,9 @@ const {
     SeparatorBuilder,
     SeparatorSpacingSize,
     SectionBuilder,
+    ThumbnailBuilder,
+    MediaGalleryBuilder,
+    MediaGalleryItemBuilder,
     MessageFlags
 } = require("discord.js");
 
@@ -27,7 +30,9 @@ const SEM_MENCOES = { parse: [], repliedUser: false };
 const LIMITE_TEXTO = 4000;
 
 // itens: texto (string), "---" (linha separadora), uma ActionRowBuilder
-// ou { secao: "texto", botao: ButtonBuilder } (texto com um botão ao lado).
+// { secao: "texto", botao: ButtonBuilder } (texto com um botão ao lado),
+// { secao: "texto", miniatura: "https://..." } (texto com uma miniatura ao lado)
+// ou { imagem: "https://..." } (imagem grande).
 function cartao({ cor, itens }) {
     const c = new ContainerBuilder();
 
@@ -42,12 +47,19 @@ function cartao({ cor, itens }) {
             );
         } else if (typeof item === "string") {
             c.addTextDisplayComponents(new TextDisplayBuilder().setContent(item.slice(0, LIMITE_TEXTO)));
-        } else if (item.secao !== undefined) {
-            c.addSectionComponents(
-                new SectionBuilder()
-                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(String(item.secao).slice(0, LIMITE_TEXTO)))
-                    .setButtonAccessory(item.botao)
+        } else if (item.imagem) {
+            c.addMediaGalleryComponents(
+                new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(item.imagem))
             );
+        } else if (item.secao !== undefined) {
+            const secao =
+                new SectionBuilder()
+                    .addTextDisplayComponents(new TextDisplayBuilder().setContent(String(item.secao).slice(0, LIMITE_TEXTO)));
+
+            if (item.miniatura) secao.setThumbnailAccessory(new ThumbnailBuilder().setURL(item.miniatura));
+            else secao.setButtonAccessory(item.botao);
+
+            c.addSectionComponents(secao);
         } else {
             c.addActionRowComponents(item);
         }
@@ -65,4 +77,31 @@ function enviarV2(...cartoes) {
     };
 }
 
-module.exports = { cartao, enviarV2, SEM_MENCOES, LIMITE_TEXTO };
+// Converte um embed (embed.toJSON()) num cartão V2, com as linhas de botões no meio.
+// Título e descrição viram texto, os campos viram "**nome** valor", a miniatura vai
+// ao lado do texto, a imagem fica grande e o rodapé vira texto pequeno no fim.
+function mensagemDeEmbed(dados, linhas = []) {
+    let principal = `# ${dados.title || ""}\n${dados.description || ""}`;
+
+    for (const campo of dados.fields || []) {
+        principal += `\n\n**${campo.name}**\n${campo.value}`;
+    }
+
+    principal = principal.slice(0, 3400);
+
+    const itens = [];
+
+    if (dados.author?.name) itens.push(`-# ${dados.author.name}`);
+
+    itens.push(dados.thumbnail?.url ? { secao: principal, miniatura: dados.thumbnail.url } : principal);
+
+    if (dados.image?.url) itens.push({ imagem: dados.image.url });
+
+    itens.push("---", ...linhas);
+
+    if (dados.footer?.text) itens.push(`-# ${dados.footer.text}`);
+
+    return enviarV2(cartao({ cor: dados.color, itens }));
+}
+
+module.exports = { cartao, enviarV2, mensagemDeEmbed, SEM_MENCOES, LIMITE_TEXTO };
