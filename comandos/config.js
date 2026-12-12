@@ -10,9 +10,10 @@ module.exports = {
     async execute(interaction) {
         const dados = await configUsuario.abrirPainel(interaction.user.id);
 
+        // V2 + só a pessoa vê (os dois flags juntos)
         return interaction.reply({
             ...dados,
-            flags: MessageFlags.Ephemeral
+            flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
         });
     },
 
