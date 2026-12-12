@@ -1,6 +1,5 @@
 const {
     SlashCommandBuilder,
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle
@@ -17,7 +16,10 @@ const {
     getSaldo
 } = require("../database/database.js");
 
+const { cartao, enviarV2 } = require("../v2.js");
+
 const COR = 0xFEE75C;
+const COR_SUCESSO = 0x57F287;
 
 const TEMPO_CONFIRMACAO = 60 * 1000;
 
@@ -86,25 +88,28 @@ async function iniciar(usuario, enviar) {
             `Comprar de novo soma mais **${DIAS_PREMIUM} dias**.`;
     }
 
-    const embed =
-        new EmbedBuilder()
-            .setColor(COR)
-            .setTitle(`${EMOJIS.premium} COMPRAR PREMIUM`)
-            .setDescription(
-                `${situacao}\n\n` +
-                `${EMOJIS.relogio} Duração: **${DIAS_PREMIUM} dias**\n` +
-                `${EMOJIS.moedas} Preço: **${formatar(PRECO_PREMIUM)} moedas**\n` +
-                `${EMOJIS.saldo} Seu saldo: **${formatar(saldo)} moedas**`
-            )
-            .setFooter({
-                text: "Clique em comprar para confirmar. Este pedido expira em 1 minuto."
-            });
+    const textoCompra =
+        `# ${EMOJIS.premium} COMPRAR PREMIUM\n` +
+        `${situacao}\n\n` +
+        `${EMOJIS.relogio} Duração: **${DIAS_PREMIUM} dias**\n` +
+        `${EMOJIS.moedas} Preço: **${formatar(PRECO_PREMIUM)} moedas**\n` +
+        `${EMOJIS.saldo} Seu saldo: **${formatar(saldo)} moedas**`;
+
+    const montarCompra = desativados =>
+        enviarV2(
+            cartao({
+                cor: COR,
+                itens: [
+                    textoCompra,
+                    "---",
+                    criarBotoes(desativados),
+                    "-# Clique em comprar para confirmar. Este pedido expira em 1 minuto."
+                ]
+            })
+        );
 
     const mensagem =
-        await enviar({
-            embeds: [embed],
-            components: [criarBotoes()]
-        });
+        await enviar(montarCompra(false));
 
     const coletor =
         mensagem.createMessageComponentCollector({
@@ -122,11 +127,9 @@ async function iniciar(usuario, enviar) {
         coletor.stop("respondido");
 
         if (botao.customId === "premium_cancelar") {
-            return botao.update({
-                content: "Compra cancelada.",
-                embeds: [],
-                components: []
-            });
+            return botao.update(
+                enviarV2(cartao({ cor: COR, itens: ["Compra cancelada."] }))
+            );
         }
 
         try {
@@ -137,34 +140,32 @@ async function iniciar(usuario, enviar) {
                 const atual =
                     await getSaldo(usuario.id);
 
-                return botao.update({
-                    content:
-                        `${EMOJIS.erro} Você não tem moedas suficientes.\n` +
-                        `${EMOJIS.moedas} Preço: **${formatar(PRECO_PREMIUM)} moedas**\n` +
-                        `${EMOJIS.saldo} Seu saldo: **${formatar(atual)} moedas**`,
-                    embeds: [],
-                    components: []
-                });
+                return botao.update(
+                    enviarV2(cartao({
+                        cor: 0xED4245,
+                        itens: [
+                            `${EMOJIS.erro} Você não tem moedas suficientes.\n` +
+                            `${EMOJIS.moedas} Preço: **${formatar(PRECO_PREMIUM)} moedas**\n` +
+                            `${EMOJIS.saldo} Seu saldo: **${formatar(atual)} moedas**`
+                        ]
+                    }))
+                );
             }
 
             const segundos =
                 Math.floor(resultado.expiraEm / 1000);
 
-            const sucesso =
-                new EmbedBuilder()
-                    .setColor(0x57F287)
-                    .setTitle(`${EMOJIS.sucesso} PREMIUM ATIVADO`)
-                    .setDescription(
+            await botao.update(
+                enviarV2(cartao({
+                    cor: COR_SUCESSO,
+                    itens: [
+                        `# ${EMOJIS.sucesso} PREMIUM ATIVADO\n` +
                         `${usuario}, obrigado pela compra! ${EMOJIS.premium}\n\n` +
                         `${EMOJIS.relogio} Seu premium vai até <t:${segundos}:F> (<t:${segundos}:R>).\n` +
                         `${EMOJIS.saldo} Novo saldo: **${formatar(resultado.saldoNovo)} moedas**`
-                    );
-
-            await botao.update({
-                content: "",
-                embeds: [sucesso],
-                components: []
-            });
+                    ]
+                }))
+            );
 
         } catch (erro) {
             console.error(
@@ -172,11 +173,12 @@ async function iniciar(usuario, enviar) {
                 erro
             );
 
-            await botao.update({
-                content: `${EMOJIS.erro} Não foi possível concluir a compra. Nenhuma moeda foi cobrada.`,
-                embeds: [],
-                components: []
-            }).catch(() => { });
+            await botao.update(
+                enviarV2(cartao({
+                    cor: 0xED4245,
+                    itens: [`${EMOJIS.erro} Não foi possível concluir a compra. Nenhuma moeda foi cobrada.`]
+                }))
+            ).catch(() => { });
         }
     });
 
@@ -186,9 +188,7 @@ async function iniciar(usuario, enviar) {
         }
 
         try {
-            await mensagem.edit({
-                components: [criarBotoes(true)]
-            });
+            await mensagem.edit(montarCompra(true));
         } catch (erro) {
             // mensagem apagada ou sem permissão: ignora
         }

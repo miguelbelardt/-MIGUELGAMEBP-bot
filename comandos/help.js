@@ -1,6 +1,5 @@
 const {
     SlashCommandBuilder,
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
@@ -9,6 +8,7 @@ const {
 } = require("discord.js");
 
 const { nomeBot } = require("../botNome.js");
+const { cartao, enviarV2 } = require("../v2.js");
 const { isAdm } = require("../database/database.js");
 
 const DONO_ID = "1124140396516225044";
@@ -209,19 +209,14 @@ function comandosDaSecao(client, secao, ehAdm) {
     return lista;
 }
 
-function embedBase(client, secao) {
-    return new EmbedBuilder()
-        .setColor(COR)
-        .setAuthor({
-            name: `✦ ${nomeBot()} / Command Center`
-        })
-        .setFooter({
-            text: `${nomeBot()} • Use o menu para navegar. Os controles são de quem abriu o painel e da equipe com permissão de gestão.`
-        })
-        .setTitle(`${secao.emoji} ${secao.nome}`);
+function cabecalho(secao) {
+    return `-# ✦ ${nomeBot()} / Command Center\n# ${secao.emoji} ${secao.nome}`;
 }
 
-function embedCentral(client, ehAdm) {
+const RODAPE =
+    `-# ${nomeBot()} • Use o menu para navegar. Os controles são de quem abriu o painel e da equipe com permissão de gestão.`;
+
+function textoCentral(client, ehAdm) {
     const total = [...client.commands.keys()]
         .filter(nome => !IGNORADOS.has(nome) && (ehAdm || !SO_ADM.has(nome))).length;
 
@@ -230,8 +225,8 @@ function embedCentral(client, ehAdm) {
         .map(nome => `\`${PREFIXO}${nome}\``)
         .join(" · ");
 
-    return embedBase(client, SECOES[0])
-        .setDescription(
+    return (
+        cabecalho(SECOES[0]) + "\n" +
             `**Bem-vindo à central de comandos.**\n` +
             `Escolha uma seção no menu para explorar música, informação, economia, suporte e diversão.\n\n` +
 
@@ -246,10 +241,10 @@ function embedCentral(client, ehAdm) {
 
             `📊 **${total}** comandos disponíveis\n\n` +
             `💡 *Dica: entre em uma call antes de pedir música.*`
-        );
+    );
 }
 
-function embedSecao(client, secao, ehAdm) {
+function textoSecao(client, secao, ehAdm) {
     const lista = comandosDaSecao(client, secao, ehAdm);
 
     const texto = lista.length
@@ -258,15 +253,15 @@ function embedSecao(client, secao, ehAdm) {
             .join("\n\n")
         : "Nenhum comando disponível nesta seção.";
 
-    return embedBase(client, secao)
-        .setDescription(
-            `*${secao.resumo}*\n\n${texto}`.slice(0, 4000)
-        );
+    const cab = cabecalho(secao) + "\n";
+
+    // O Discord limita o texto total da mensagem V2 a 4000 caracteres
+    return cab + `*${secao.resumo}*\n\n${texto}`.slice(0, 3500 - cab.length);
 }
 
-function montarEmbed(client, id, ehAdm) {
+function montarTexto(client, id, ehAdm) {
     const secao = SECOES.find(s => s.id === id) || SECOES[0];
-    return secao.id === "central" ? embedCentral(client, ehAdm) : embedSecao(client, secao, ehAdm);
+    return secao.id === "central" ? textoCentral(client, ehAdm) : textoSecao(client, secao, ehAdm);
 }
 
 // =====================================================
@@ -315,6 +310,21 @@ function montarComponentes(idPainel, secaoAtual, desativado = false) {
     ];
 }
 
+// Mensagem completa (texto + menu + botões) num cartão V2
+function montarMensagem(client, idPainel, secaoAtual, ehAdm, desativado = false) {
+    return enviarV2(
+        cartao({
+            cor: COR,
+            itens: [
+                montarTexto(client, secaoAtual, ehAdm),
+                "---",
+                ...montarComponentes(idPainel, secaoAtual, desativado),
+                RODAPE
+            ]
+        })
+    );
+}
+
 // =====================================================
 // 🚀 ABRIR O PAINEL (slash e prefixo usam o mesmo)
 // =====================================================
@@ -334,11 +344,7 @@ async function abrirPainel(client, donoId, enviar) {
         }
     }
 
-    const mensagem = await enviar({
-        embeds: [montarEmbed(client, secaoAtual, ehAdm)],
-        components: montarComponentes(idPainel, secaoAtual),
-        allowedMentions: { repliedUser: false }
-    });
+    const mensagem = await enviar(montarMensagem(client, idPainel, secaoAtual, ehAdm));
 
     if (!mensagem || typeof mensagem.createMessageComponentCollector !== "function") return;
 
@@ -362,9 +368,7 @@ async function abrirPainel(client, donoId, enviar) {
 
             if (interacao.customId.startsWith("help_fechar_")) {
                 coletor.stop("fechado");
-                await interacao.update({
-                    components: montarComponentes(idPainel, secaoAtual, true)
-                });
+                await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm, true));
                 await interacao.deleteReply().catch(() => {});
                 return;
             }
@@ -376,10 +380,7 @@ async function abrirPainel(client, donoId, enviar) {
             }
             // "Atualizar" só reconstrói o painel da seção atual
 
-            await interacao.update({
-                embeds: [montarEmbed(client, secaoAtual, ehAdm)],
-                components: montarComponentes(idPainel, secaoAtual)
-            });
+            await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm));
 
             coletor.resetTimer();
         } catch (erro) {
@@ -390,9 +391,7 @@ async function abrirPainel(client, donoId, enviar) {
     coletor.on("end", async (_, motivo) => {
         if (motivo === "fechado") return;
         try {
-            await mensagem.edit({
-                components: montarComponentes(idPainel, secaoAtual, true)
-            });
+            await mensagem.edit(montarMensagem(client, idPainel, secaoAtual, ehAdm, true));
         } catch (_erro) {
             // mensagem apagada: nada a fazer
         }

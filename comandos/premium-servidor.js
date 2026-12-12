@@ -1,6 +1,5 @@
 const {
     SlashCommandBuilder,
-    EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
@@ -17,6 +16,7 @@ const {
 } = require("../database/premiumServidor.js");
 
 const emojis = require("../emojis.js");
+const { cartao, enviarV2 } = require("../v2.js");
 
 const COR = 0xFEE75C;
 const TEMPO_CONFIRMACAO = 60 * 1000;
@@ -63,21 +63,30 @@ async function iniciar(guild, membro, usuario, enviar) {
             `Comprar de novo soma mais **${DIAS_PREMIUM_SERVIDOR} dias**.`;
     }
 
-    const embed = new EmbedBuilder()
-        .setColor(COR)
-        .setTitle(`${emojis.premium} PREMIUM DO SERVIDOR`)
-        .setDescription(
-            `${situacao}\n\n` +
-            `**Benefícios para todos os membros:**\n` +
-            `• +${pct(BONUS_MOEDAS_SERVIDOR)}% de moedas no /trabalhar\n` +
-            `• Multiplicador de XP do servidor liberado (aba Geral do painel)\n\n` +
-            `${emojis.relogio} Duração: **${DIAS_PREMIUM_SERVIDOR} dias**\n` +
-            `${emojis.moedas} Preço: **${formatar(PRECO_PREMIUM_SERVIDOR)} moedas** (pagas por você)\n` +
-            `${emojis.saldo} Seu saldo: **${formatar(saldo)} moedas**`
-        )
-        .setFooter({ text: "Clique em comprar para confirmar. Este pedido expira em 1 minuto." });
+    const textoCompra =
+        `# ${emojis.premium} PREMIUM DO SERVIDOR\n` +
+        `${situacao}\n\n` +
+        `**Benefícios para todos os membros:**\n` +
+        `• +${pct(BONUS_MOEDAS_SERVIDOR)}% de moedas no /trabalhar\n` +
+        `• Multiplicador de XP do servidor liberado (aba Geral do painel)\n\n` +
+        `${emojis.relogio} Duração: **${DIAS_PREMIUM_SERVIDOR} dias**\n` +
+        `${emojis.moedas} Preço: **${formatar(PRECO_PREMIUM_SERVIDOR)} moedas** (pagas por você)\n` +
+        `${emojis.saldo} Seu saldo: **${formatar(saldo)} moedas**`;
 
-    const mensagem = await enviar({ embeds: [embed], components: [criarBotoes()] });
+    const montarCompra = desativados =>
+        enviarV2(
+            cartao({
+                cor: COR,
+                itens: [
+                    textoCompra,
+                    "---",
+                    criarBotoes(desativados),
+                    "-# Clique em comprar para confirmar. Este pedido expira em 1 minuto."
+                ]
+            })
+        );
+
+    const mensagem = await enviar(montarCompra(false));
 
     const coletor = mensagem.createMessageComponentCollector({ time: TEMPO_CONFIRMACAO });
 
@@ -89,7 +98,7 @@ async function iniciar(guild, membro, usuario, enviar) {
         coletor.stop("respondido");
 
         if (botao.customId === "premiumservidor_cancelar") {
-            return botao.update({ content: "Compra cancelada.", embeds: [], components: [] });
+            return botao.update(enviarV2(cartao({ cor: COR, itens: ["Compra cancelada."] })));
         }
 
         try {
@@ -98,40 +107,34 @@ async function iniciar(guild, membro, usuario, enviar) {
             if (!r.ok) {
                 const atual = await saldoDe(usuario.id);
 
-                return botao.update({
-                    content:
+                return botao.update(enviarV2(cartao({
+                    cor: 0xED4245,
+                    itens: [
                         `${emojis.erro} Você não tem moedas suficientes.\n` +
                         `${emojis.moedas} Preço: **${formatar(PRECO_PREMIUM_SERVIDOR)} moedas**\n` +
-                        `${emojis.saldo} Seu saldo: **${formatar(atual)} moedas**`,
-                    embeds: [],
-                    components: []
-                });
+                        `${emojis.saldo} Seu saldo: **${formatar(atual)} moedas**`
+                    ]
+                })));
             }
 
             const s = Math.floor(r.expiraEm / 1000);
 
-            await botao.update({
-                content: "",
-                embeds: [
-                    new EmbedBuilder()
-                        .setColor(0x57F287)
-                        .setTitle(`${emojis.sucesso} PREMIUM DO SERVIDOR ATIVADO`)
-                        .setDescription(
-                            `${usuario} ativou o Premium em **${guild.name}**! ${emojis.premium}\n\n` +
-                            `${emojis.relogio} Vai até <t:${s}:F> (<t:${s}:R>).\n` +
-                            `${emojis.saldo} Novo saldo: **${formatar(r.saldoNovo)} moedas**`
-                        )
-                ],
-                components: []
-            });
+            await botao.update(enviarV2(cartao({
+                cor: 0x57F287,
+                itens: [
+                    `# ${emojis.sucesso} PREMIUM DO SERVIDOR ATIVADO\n` +
+                    `${usuario} ativou o Premium em **${guild.name}**! ${emojis.premium}\n\n` +
+                    `${emojis.relogio} Vai até <t:${s}:F> (<t:${s}:R>).\n` +
+                    `${emojis.saldo} Novo saldo: **${formatar(r.saldoNovo)} moedas**`
+                ]
+            })));
         } catch (erro) {
             console.error("❌ Erro ao comprar premium do servidor:", erro);
 
-            await botao.update({
-                content: `${emojis.erro} Não foi possível concluir a compra. Nenhuma moeda foi cobrada.`,
-                embeds: [],
-                components: []
-            }).catch(() => { });
+            await botao.update(enviarV2(cartao({
+                cor: 0xED4245,
+                itens: [`${emojis.erro} Não foi possível concluir a compra. Nenhuma moeda foi cobrada.`]
+            }))).catch(() => { });
         }
     });
 
@@ -139,7 +142,7 @@ async function iniciar(guild, membro, usuario, enviar) {
         if (motivo === "respondido") return;
 
         try {
-            await mensagem.edit({ components: [criarBotoes(true)] });
+            await mensagem.edit(montarCompra(true));
         } catch { /* mensagem apagada: ignora */ }
     });
 }
