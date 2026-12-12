@@ -18,6 +18,7 @@ const { nomeBot } = require("../botNome.js");
 
 const { pool } = require("../database/database.js");
 const extra = require("../ticketExtra.js");
+const { mensagemDeEmbed } = require("../v2.js");
 
 // ================================
 // 😀 EMOJIS DO TICKET
@@ -272,6 +273,18 @@ async function inicializarTickets() {
         await pool.query(`
             ALTER TABLE ticket_config
             ADD COLUMN contador_tickets BIGINT NOT NULL DEFAULT 0
+        `);
+    }
+
+    // "embed" (clássico) ou "v2" (Componentes V2) para a mensagem do painel
+    if (
+        !colunasExistentes.includes(
+            "estilo_painel"
+        )
+    ) {
+        await pool.query(`
+            ALTER TABLE ticket_config
+            ADD COLUMN estilo_painel VARCHAR(10) NOT NULL DEFAULT 'embed'
         `);
     }
 
@@ -2005,6 +2018,21 @@ async function atualizarPainelPublicado(
                 )
         ];
 
+        const usarV2 =
+            config.estilo_painel === "v2";
+
+        // Mensagem pronta no estilo escolhido
+        const conteudo =
+            usarV2
+                ? mensagemDeEmbed(
+                    embed.toJSON(),
+                    componentes
+                )
+                : {
+                    embeds: [embed],
+                    components: componentes
+                };
+
         if (
             config.mensagem_painel_id
         ) {
@@ -2016,12 +2044,24 @@ async function atualizarPainelPublicado(
                         config.mensagem_painel_id
                     );
 
-                await mensagem.edit({
-                    embeds: [embed],
-                    components: componentes
-                });
+                const jaEhV2 =
+                    mensagem.flags?.has(
+                        MessageFlags.IsComponentsV2
+                    ) === true;
 
-                return mensagem;
+                // O Discord não troca o formato de uma mensagem já enviada:
+                // se o estilo mudou, apaga a antiga e envia uma nova.
+                if (jaEhV2 !== usarV2) {
+                    await mensagem.delete().catch(() => { });
+                } else {
+                    await mensagem.edit(
+                        usarV2
+                            ? { ...conteudo }
+                            : { embeds: [embed], components: componentes }
+                    );
+
+                    return mensagem;
+                }
 
             } catch (erro) {
 
@@ -2037,10 +2077,9 @@ async function atualizarPainelPublicado(
         }
 
         const mensagem =
-            await canal.send({
-                embeds: [embed],
-                components: componentes
-            });
+            await canal.send(
+                conteudo
+            );
 
         await pool.query(
             `

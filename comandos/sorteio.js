@@ -16,6 +16,7 @@ const {
 } = require("discord.js");
 
 const { pool } = require("../database/database");
+const { cartao, enviarV2 } = require("../v2.js");
 
 const sessoes = new Map();
 
@@ -160,6 +161,12 @@ async function prepararBanco() {
             "VARCHAR(1024)"
         );
 
+        // "embed" (clássico) ou "v2" (Componentes V2)
+        await garantirColunaSorteios(
+            "estilo",
+            "VARCHAR(10) NOT NULL DEFAULT 'embed'"
+        );
+
         console.log(
             "💾 Banco de sorteios preparado."
         );
@@ -202,6 +209,8 @@ function criarConfig(
         rodape: null,
         rodapeIcone: null,
         premio: null,
+
+        estilo: "embed",
 
         data: null,
         horario: null,
@@ -262,6 +271,11 @@ function criarConfigDoSorteio(
 
     config.premio =
         sorteio.premio || null;
+
+    config.estilo =
+        sorteio.estilo === "v2"
+            ? "v2"
+            : "embed";
 
     config.vencedores =
         Math.min(
@@ -362,9 +376,10 @@ async function salvarExtrasSorteio(
             autor_icone = $2,
             rodape = $3,
             rodape_icone = $4,
-            premio = $5
-        WHERE id = $6
-          AND guild_id = $7
+            premio = $5,
+            estilo = $6
+        WHERE id = $7
+          AND guild_id = $8
         `,
         [
             config.autor || null,
@@ -372,6 +387,7 @@ async function salvarExtrasSorteio(
             config.rodape || null,
             config.rodapeIcone || null,
             config.premio || null,
+            config.estilo === "v2" ? "v2" : "embed",
             id,
             guildId
         ]
@@ -852,6 +868,97 @@ function criarEmbedPreview(
     embed.setFooter(rodape);
 
     return embed;
+}
+
+// ================================
+// 🧩 MENSAGEM DO SORTEIO (Embed ou Componentes V2)
+// ================================
+// O estilo é escolhido na criação (config.estilo) e não muda depois,
+// porque o Discord não deixa trocar uma mensagem de um formato para o outro.
+
+function montarMensagemSorteio(
+    config,
+    {
+        id,
+        quantidade = 0,
+        mostrarParticipantes = false,
+        encerrado = false,
+        everyone = false
+    }
+) {
+    const embed =
+        criarEmbedPreview(
+            config,
+            encerrado
+        );
+
+    const botoes =
+        criarBotoesSorteio(
+            id,
+            quantidade,
+            mostrarParticipantes,
+            encerrado
+        );
+
+    if (config.estilo !== "v2") {
+        return {
+            content:
+                everyone
+                    ? "@everyone 🎁 **Novo sorteio!** Entre no botão abaixo."
+                    : undefined,
+            embeds: [
+                embed
+            ],
+            components:
+                botoes
+        };
+    }
+
+    const dados = embed.toJSON();
+
+    const principal =
+        `# ${dados.title || "Sorteio"}\n${dados.description || ""}`
+            .slice(0, 3400);
+
+    const itens = [];
+
+    if (everyone) {
+        itens.push("@everyone 🎁 **Novo sorteio!** Entre no botão abaixo.");
+    }
+
+    if (dados.author?.name) {
+        itens.push(`-# ${dados.author.name}`);
+    }
+
+    itens.push(
+        dados.thumbnail?.url
+            ? { secao: principal, miniatura: dados.thumbnail.url }
+            : principal
+    );
+
+    if (dados.image?.url) {
+        itens.push({ imagem: dados.image.url });
+    }
+
+    itens.push("---", ...botoes);
+
+    if (dados.footer?.text) {
+        itens.push(`-# ${dados.footer.text}`);
+    }
+
+    const mensagem =
+        enviarV2(
+            cartao({
+                cor: dados.color,
+                itens
+            })
+        );
+
+    if (everyone) {
+        mensagem.allowedMentions = { parse: ["everyone"] };
+    }
+
+    return mensagem;
 }
 
 // ================================
@@ -1544,6 +1651,11 @@ async function atualizarMensagemSorteio(
             premio:
                 sorteio.premio,
 
+            estilo:
+                sorteio.estilo === "v2"
+                    ? "v2"
+                    : "embed",
+
             inscritos:
                 participantes.length,
 
@@ -1565,27 +1677,29 @@ async function atualizarMensagemSorteio(
                 data.horario
         };
 
-        await mensagem.edit({
-            embeds: [
-                criarEmbedPreview(
-                    config,
-                    Boolean(
-                        sorteio.encerrado
-                    )
-                )
-            ],
-            components:
-                criarBotoesSorteio(
+        const novaMensagem =
+            montarMensagemSorteio(
+                config,
+                {
                     id,
-                    participantes.length,
-                    Boolean(
-                        sorteio.mostrar_participantes
-                    ),
-                    Boolean(
-                        sorteio.encerrado
-                    )
-                )
-        });
+                    quantidade:
+                        participantes.length,
+                    mostrarParticipantes:
+                        Boolean(
+                            sorteio.mostrar_participantes
+                        ),
+                    encerrado:
+                        Boolean(
+                            sorteio.encerrado
+                        )
+                }
+            );
+
+        delete novaMensagem.content;
+
+        await mensagem.edit(
+            novaMensagem
+        );
 
         return true;
 
@@ -3252,26 +3366,21 @@ module.exports = {
 
                 const mensagem =
                     await canal.send({
-                        content:
-                            marcarEveryone
-                                ? "@everyone 🎁 **Novo sorteio!** Entre no botão abaixo."
-                                : undefined,
-                        embeds: [
-                            criarEmbedPreview(
-                                config
-                            )
-                        ],
-                        components:
-                            criarBotoesSorteio(
-                                sorteio.id,
-                                0,
-                                config.mostrarParticipantes,
-                                false
-                            ),
                         allowedMentions:
                             marcarEveryone
                                 ? { parse: ["everyone"] }
-                                : { parse: [] }
+                                : { parse: [] },
+                        ...montarMensagemSorteio(
+                            config,
+                            {
+                                id: sorteio.id,
+                                quantidade: 0,
+                                mostrarParticipantes:
+                                    config.mostrarParticipantes,
+                                everyone:
+                                    marcarEveryone
+                            }
+                        )
                     });
 
                 await pool.query(
@@ -3818,6 +3927,7 @@ module.exports._painel = {
     formatarData,
     criarEmbedPreview,
     criarBotoesSorteio,
+    montarMensagemSorteio,
     buscarSorteio,
     buscarParticipantes,
     atualizarMensagemSorteio,

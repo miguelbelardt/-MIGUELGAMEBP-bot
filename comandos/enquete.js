@@ -8,6 +8,7 @@ const {
 } = require("discord.js");
 
 const utilidade = require("../utilidade.js");
+const { cartao, enviarV2 } = require("../v2.js");
 
 const NUMEROS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
 const PADRAO_MS = 60 * 60 * 1000;
@@ -17,15 +18,20 @@ function limpar(t) {
     return String(t).replace(/@/g, "@​");
 }
 
-function embed(pergunta, opcoes, votos, autor, fimEm, encerrada) {
+function linhasDaEnquete(opcoes, votos) {
     const total = votos.size;
     const contagem = opcoes.map((_, i) => [...votos.values()].filter(v => v === i).length);
 
-    const linhas = opcoes.map((texto, i) => {
+    return opcoes.map((texto, i) => {
         const pct = total ? Math.round((contagem[i] / total) * 100) : 0;
         const cheio = Math.round(pct / 10);
         return `${NUMEROS[i]} **${limpar(texto)}**\n${"▓".repeat(cheio)}${"░".repeat(10 - cheio)} ${pct}% (${contagem[i]})`;
     });
+}
+
+function embed(pergunta, opcoes, votos, autor, fimEm, encerrada) {
+    const total = votos.size;
+    const linhas = linhasDaEnquete(opcoes, votos);
 
     return new EmbedBuilder()
         .setColor(encerrada ? 0x747F8D : 0x5865F2)
@@ -52,7 +58,36 @@ function botoes(idEnquete, opcoes, desativado) {
     ];
 }
 
-async function abrir({ pergunta, textoOpcoes, duracao, autor, enviar }) {
+// Monta a mensagem no estilo escolhido: "embed" (padrão) ou "v2" (Componentes V2)
+function montar(estilo, idEnquete, pergunta, opcoes, votos, autor, fimEm, encerrada) {
+    if (estilo !== "v2") {
+        return {
+            embeds: [embed(pergunta, opcoes, votos, autor, fimEm, encerrada)],
+            components: botoes(idEnquete, opcoes, encerrada),
+            allowedMentions: { parse: [] }
+        };
+    }
+
+    const total = votos.size;
+    const fim = Math.floor(fimEm.getTime() / 1000);
+
+    return enviarV2(
+        cartao({
+            cor: encerrada ? 0x747F8D : 0x5865F2,
+            itens: [
+                `# 📊 ${limpar(pergunta)}`.slice(0, 250),
+                "---",
+                linhasDaEnquete(opcoes, votos).join("\n\n"),
+                "---",
+                ...botoes(idEnquete, opcoes, encerrada),
+                `-# ${total} voto${total === 1 ? "" : "s"} • por ${limpar(autor)}` +
+                    (encerrada ? " • encerrada" : ` • termina <t:${fim}:R>`)
+            ]
+        })
+    );
+}
+
+async function abrir({ pergunta, textoOpcoes, duracao, autor, estilo, enviar }) {
     const opcoes = String(textoOpcoes || "")
         .split(/[;|]/)
         .map(o => o.trim())
@@ -80,11 +115,7 @@ async function abrir({ pergunta, textoOpcoes, duracao, autor, enviar }) {
     const votos = new Map(); // userId -> índice da opção
     const idEnquete = Date.now().toString(36);
 
-    const mensagem = await enviar({
-        embeds: [embed(pergunta, opcoes, votos, autor, fimEm, false)],
-        components: botoes(idEnquete, opcoes, false),
-        allowedMentions: { parse: [] }
-    });
+    const mensagem = await enviar(montar(estilo, idEnquete, pergunta, opcoes, votos, autor, fimEm, false));
 
     if (!mensagem || typeof mensagem.createMessageComponentCollector !== "function") return {};
 
@@ -104,9 +135,7 @@ async function abrir({ pergunta, textoOpcoes, duracao, autor, enviar }) {
                 votos.set(interacao.user.id, indice);
             }
 
-            await interacao.update({
-                embeds: [embed(pergunta, opcoes, votos, autor, fimEm, false)]
-            });
+            await interacao.update(montar(estilo, idEnquete, pergunta, opcoes, votos, autor, fimEm, false));
         } catch (e) {
             console.error("❌ Erro na enquete:", e);
             await interacao.reply({ content: "❌ Não consegui registrar o voto.", flags: MessageFlags.Ephemeral }).catch(() => { });
@@ -114,10 +143,7 @@ async function abrir({ pergunta, textoOpcoes, duracao, autor, enviar }) {
     });
 
     coletor.on("end", async () => {
-        await mensagem.edit({
-            embeds: [embed(pergunta, opcoes, votos, autor, fimEm, true)],
-            components: botoes(idEnquete, opcoes, true)
-        }).catch(() => { });
+        await mensagem.edit(montar(estilo, idEnquete, pergunta, opcoes, votos, autor, fimEm, true)).catch(() => { });
     });
 
     return {};
@@ -136,6 +162,15 @@ module.exports = {
         )
         .addStringOption(o =>
             o.setName("duracao").setDescription("Quanto tempo fica aberta (30s a 24h). Padrão: 1h.").setRequired(false)
+        )
+        .addStringOption(o =>
+            o.setName("estilo")
+                .setDescription("Visual da enquete. Padrão: Embed.")
+                .setRequired(false)
+                .addChoices(
+                    { name: "Embed (clássico)", value: "embed" },
+                    { name: "Componentes V2 (cartão)", value: "v2" }
+                )
         ),
 
     async execute(interaction) {
@@ -143,6 +178,7 @@ module.exports = {
             pergunta: interaction.options.getString("pergunta"),
             textoOpcoes: interaction.options.getString("opcoes"),
             duracao: interaction.options.getString("duracao"),
+            estilo: interaction.options.getString("estilo"),
             autor: interaction.user.username,
             enviar: async dados => {
                 await interaction.reply(dados);
