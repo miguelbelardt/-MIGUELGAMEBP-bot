@@ -7,6 +7,8 @@ const {
     UserSelectMenuBuilder
 } = require("discord.js");
 
+const { cartao, enviarV2 } = require("../v2.js");
+
 const desafios = new Map();
 
 // =====================================================
@@ -145,28 +147,6 @@ module.exports = {
 
         desafios.set(id, desafio);
 
-        const embed = new EmbedBuilder()
-            .setColor(0x5865F2)
-            .setTitle("🎮 PPT Duo")
-            .setDescription(
-                `<@${interaction.user.id}> desafiou <@${adversarioId}> para uma partida de **Pedra, Papel e Tesoura!**`
-            )
-            .addFields(
-                {
-                    name: "🎯 Desafiante",
-                    value: `<@${interaction.user.id}>`,
-                    inline: true
-                },
-                {
-                    name: "👤 Desafiado",
-                    value: `<@${adversarioId}>`,
-                    inline: true
-                }
-            )
-            .setFooter({
-                text: "O desafiante precisa escolher sua jogada primeiro."
-            });
-
         await interaction.update({
             content: "🎯 **Agora escolha sua jogada:**",
             components: [
@@ -174,9 +154,21 @@ module.exports = {
             ]
         });
 
+        // A marcação do desafiado vai dentro do cartão (V2 não tem "content")
         const mensagem = await interaction.channel.send({
-            content: `<@${adversarioId}>`,
-            embeds: [embed]
+            ...enviarV2(
+                cartao({
+                    cor: 0x5865F2,
+                    itens: [
+                        `<@${adversarioId}>\n# 🎮 PPT Duo\n` +
+                        `<@${interaction.user.id}> desafiou <@${adversarioId}> para uma partida de **Pedra, Papel e Tesoura!**\n\n` +
+                        `**🎯 Desafiante**: <@${interaction.user.id}>\n` +
+                        `**👤 Desafiado**: <@${adversarioId}>`,
+                        "-# O desafiante precisa escolher sua jogada primeiro."
+                    ]
+                })
+            ),
+            allowedMentions: { users: [adversarioId] }
         });
 
         desafio.mensagemId = mensagem.id;
@@ -255,36 +247,22 @@ module.exports = {
                         .catch(() => null);
 
                     if (mensagem) {
-                        const embed = new EmbedBuilder()
-                            .setColor(0x5865F2)
-                            .setTitle("🎮 PPT Duo")
-                            .setDescription(
-                                `<@${desafio.jogador1}> escolheu sua jogada!\n\n` +
-                                `👉 <@${desafio.jogador2}>, agora é sua vez!`
+                        await mensagem.edit(
+                            enviarV2(
+                                cartao({
+                                    cor: 0x5865F2,
+                                    itens: [
+                                        `# 🎮 PPT Duo\n<@${desafio.jogador1}> escolheu sua jogada!\n\n` +
+                                        `👉 <@${desafio.jogador2}>, agora é sua vez!\n\n` +
+                                        `**🎯 Desafiante**: <@${desafio.jogador1}> ✅ Jogada escolhida\n` +
+                                        `**👤 Desafiado**: <@${desafio.jogador2}> ${EMOJIS.espera} Escolha sua jogada`,
+                                        "---",
+                                        criarBotoesJogada(id),
+                                        "-# Somente o jogador desafiado pode escolher agora."
+                                    ]
+                                })
                             )
-                            .addFields(
-                                {
-                                    name: "🎯 Desafiante",
-                                    value: `<@${desafio.jogador1}>\n✅ Jogada escolhida`,
-                                    inline: true
-                                },
-                                {
-                                    name: "👤 Desafiado",
-                                    value: `<@${desafio.jogador2}>\n${EMOJIS.espera} Escolha sua jogada`,
-                                    inline: true
-                                }
-                            )
-                            .setFooter({
-                                text: "Somente o jogador desafiado pode escolher agora."
-                            });
-
-                        await mensagem.edit({
-                            content: `<@${desafio.jogador2}>`,
-                            embeds: [embed],
-                            components: [
-                                criarBotoesJogada(id)
-                            ]
-                        });
+                        );
                     }
                 }
             }
@@ -348,33 +326,17 @@ module.exports = {
                 `<@${desafio.jogador2}> venceu a partida!`;
         }
 
-        const embed = new EmbedBuilder()
-            .setColor(
-                resultado === "empate"
-                    ? 0xFEE75C
-                    : 0x57F287
-            )
-            .setTitle(titulo)
-            .setDescription(descricao)
-            .addFields(
-                {
-                    name: "🎮 Jogador 1",
-                    value:
-                        `<@${desafio.jogador1}>\n` +
-                        `${emojiJogada(desafio.jogador1Jogada)} ${desafio.jogador1Jogada}`,
-                    inline: true
-                },
-                {
-                    name: "🎮 Jogador 2",
-                    value:
-                        `<@${desafio.jogador2}>\n` +
-                        `${emojiJogada(desafio.jogador2Jogada)} ${desafio.jogador2Jogada}`,
-                    inline: true
-                }
-            )
-            .setFooter({
-                text: "🎮 PPT Duo"
-            });
+        const cartaoFinal = enviarV2(
+            cartao({
+                cor: resultado === "empate" ? 0xFEE75C : 0x57F287,
+                itens: [
+                    `# ${titulo}\n${descricao}\n\n` +
+                    `**🎮 Jogador 1**: <@${desafio.jogador1}> — ${emojiJogada(desafio.jogador1Jogada)} ${desafio.jogador1Jogada}\n` +
+                    `**🎮 Jogador 2**: <@${desafio.jogador2}> — ${emojiJogada(desafio.jogador2Jogada)} ${desafio.jogador2Jogada}`,
+                    "-# 🎮 PPT Duo"
+                ]
+            })
+        );
 
         const canal = await interaction.client.channels
             .fetch(desafio.canalId)
@@ -387,20 +349,18 @@ module.exports = {
                     .catch(() => null);
 
                 if (mensagem) {
-                    await mensagem.edit({
-                        content: null,
-                        embeds: [embed],
-                        components: []
-                    });
+                    await mensagem.edit(
+                        cartaoFinal
+                    );
                 } else {
-                    await canal.send({
-                        embeds: [embed]
-                    });
+                    await canal.send(
+                        cartaoFinal
+                    );
                 }
             } else {
-                await canal.send({
-                    embeds: [embed]
-                });
+                await canal.send(
+                    cartaoFinal
+                );
             }
         }
 

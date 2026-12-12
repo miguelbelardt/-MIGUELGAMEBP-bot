@@ -3,8 +3,11 @@ const {
     EmbedBuilder,
     ActionRowBuilder,
     ButtonBuilder,
-    ButtonStyle
+    ButtonStyle,
+    MessageFlags
 } = require("discord.js");
+
+const { cartao, enviarV2 } = require("../v2.js");
 
 // =====================================================
 // 😀 EMOJIS
@@ -122,6 +125,38 @@ function criarEmbed(jogador, bot, resultado) {
         });
 }
 
+// Versão V2 (cartão) das duas telas do jogo
+function cartaoInicial() {
+    return enviarV2(
+        cartao({
+            cor: 0x5865F2,
+            itens: [
+                `# ${EMOJIS.pedra}${EMOJIS.papel}${EMOJIS.tesoura} Pedra, Papel e Tesoura\nEscolha uma opção para jogar contra mim!`,
+                "---",
+                criarBotoes(),
+                "-# Boa sorte! 😈"
+            ]
+        })
+    );
+}
+
+function cartaoResultado(jogador, bot, resultado) {
+    const dados = criarEmbed(jogador, bot, resultado).toJSON();
+
+    return enviarV2(
+        cartao({
+            cor: dados.color,
+            itens: [
+                `# ${EMOJIS.pedra} Pedra, Papel e Tesoura\n${dados.description}\n\n` +
+                dados.fields.map(c => `**${c.name}**: ${c.value}`).join("\n"),
+                "---",
+                criarBotoes(),
+                `-# ${dados.footer.text}`
+            ]
+        })
+    );
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("ppt")
@@ -130,39 +165,15 @@ module.exports = {
         ),
 
     async execute(interaction) {
-        const embed =
-            new EmbedBuilder()
-                .setColor(0x5865F2)
-                .setTitle(`${EMOJIS.pedra}${EMOJIS.papel}${EMOJIS.tesoura} Pedra, Papel e Tesoura`)
-                .setDescription(
-                    "Escolha uma opção para jogar contra mim!"
-                )
-                .setFooter({
-                    text: "Boa sorte! 😈"
-                });
-
-        await interaction.reply({
-            embeds: [embed],
-            components: [criarBotoes()]
-        });
+        await interaction.reply(
+            cartaoInicial()
+        );
     },
 
     async handlePrefix(message) {
-        const embed =
-            new EmbedBuilder()
-                .setColor(0x5865F2)
-                .setTitle(`${EMOJIS.pedra}${EMOJIS.papel}${EMOJIS.tesoura} Pedra, Papel e Tesoura`)
-                .setDescription(
-                    "Escolha uma opção para jogar contra mim!"
-                )
-                .setFooter({
-                    text: "Boa sorte! 😈"
-                });
-
-        await message.reply({
-            embeds: [embed],
-            components: [criarBotoes()]
-        });
+        await message.reply(
+            cartaoInicial()
+        );
     },
 
     async handleButton(interaction) {
@@ -192,16 +203,32 @@ module.exports = {
                 bot
             );
 
-        const embed =
-            criarEmbed(
+        // Mensagens antigas (enviadas como embed, antes do V2) continuam
+        // funcionando: o Discord não deixa trocar o formato de uma mensagem.
+        const antigaEmbed =
+            interaction.message?.flags?.has(
+                MessageFlags.IsComponentsV2
+            ) === false;
+
+        if (antigaEmbed) {
+            return interaction.update({
+                embeds: [
+                    criarEmbed(
+                        jogador,
+                        bot,
+                        resultado
+                    )
+                ],
+                components: [criarBotoes()]
+            });
+        }
+
+        await interaction.update(
+            cartaoResultado(
                 jogador,
                 bot,
                 resultado
-            );
-
-        await interaction.update({
-            embeds: [embed],
-            components: [criarBotoes()]
-        });
+            )
+        );
     }
 };
