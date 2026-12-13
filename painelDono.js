@@ -158,13 +158,14 @@ async function premiumDar(corpo) {
     return ok({ ok: true, expiraEm });
 }
 
-async function premiumRemover(tipo, id) {
+async function premiumRemover(client, tipo, id) {
     if (!ID_VALIDO.test(String(id))) return erro("ID inválido.");
 
     if (tipo === "usuario") {
         await mysqlPool.query("DELETE FROM premium_usuarios WHERE user_id = ?", [id]);
     } else if (tipo === "servidor") {
         await removerPremiumServidor(id);
+        await require("./painelPerfilServidor.js").resetar(client, id).catch(() => {});
     } else {
         return erro("Tipo inválido.");
     }
@@ -248,26 +249,57 @@ async function admsMudar(client, metodo, corpo, id) {
 // ---------------------------------------------------
 
 const INTERVALO_AVISO_MS = 10 * 60 * 1000;
-let aviso = { andamento: false, total: 0, enviados: 0, falhas: 0, iniciadoEm: 0, texto: "" };
+const DESTINOS = ["donos", "servidores", "ambos"];
+let aviso = { andamento: false, total: 0, enviados: 0, falhas: 0, iniciadoEm: 0, texto: "", destino: "donos" };
 
+// Um registro por dono: quem tem vários servidores recebe UMA mensagem só
+// (com o nome de todos). Dono bloqueado não recebe.
 function destinatarios(client) {
-    // donos únicos (uma pessoa que tem vários servidores recebe uma vez só);
-    // quem está bloqueado não recebe
-    const ids = new Set();
+    const porDono = new Map();
 
     for (const g of client.guilds.cache.values()) {
-        if (g.ownerId && !monitor.estaBloqueado(g.ownerId, g.id)) ids.add(g.ownerId);
+        if (!g.ownerId || monitor.estaBloqueado(g.ownerId, g.id)) continue;
+
+        if (!porDono.has(g.ownerId)) porDono.set(g.ownerId, []);
+
+        porDono.get(g.ownerId).push(g.name);
     }
 
-    return [...ids];
+    return [...porDono].map(([id, servidores]) => ({ id, servidores }));
+}
+
+// Um canal por servidor: o canal de sistema, ou o primeiro de texto onde o bot pode escrever
+function canalDoAviso(guild) {
+    const eu = guild.members.me;
+
+    if (!eu) return null;
+
+    const pode = c => c?.isTextBased?.() && !c.isThread?.() && c.permissionsFor(eu)?.has(["ViewChannel", "SendMessages"]);
+
+    if (pode(guild.systemChannel)) return guild.systemChannel;
+
+    return [...guild.channels.cache.values()]
+        .filter(c => c.type === 0)
+        .sort((x, y) => x.rawPosition - y.rawPosition)
+        .find(pode) || null;
+}
+
+function guildsDoAviso(client) {
+    return [...client.guilds.cache.values()].filter(g => !monitor.estaBloqueado(g.ownerId, g.id));
 }
 
 function avisoPrevia(client) {
-    return ok({ destinatarios: destinatarios(client).length, aviso: { ...aviso, texto: undefined } });
+    return ok({
+        donos: destinatarios(client).length,
+        servidores: guildsDoAviso(client).length,
+        destinatarios: destinatarios(client).length,
+        aviso: { ...aviso, texto: undefined }
+    });
 }
 
 async function avisoEnviar(client, corpo) {
     const texto = String(corpo?.texto || "").trim();
+    const destino = DESTINOS.includes(corpo?.destino) ? corpo.destino : "donos";
 
     if (texto.length < 5 || texto.length > 1500) return erro("O aviso precisa ter de 5 a 1500 caracteres.");
     if (corpo?.confirmar !== true) return erro("Falta confirmar o envio.");
@@ -277,9 +309,11 @@ async function avisoEnviar(client, corpo) {
         return erro("Espere alguns minutos antes de enviar outro aviso.");
     }
 
-    const lista = destinatarios(client);
+    const donos = destino === "servidores" ? [] : destinatarios(client);
+    const servidores = destino === "donos" ? [] : guildsDoAviso(client);
+    const total = donos.length + servidores.length;
 
-    aviso = { andamento: true, total: lista.length, enviados: 0, falhas: 0, iniciadoEm: Date.now(), texto };
+    aviso = { andamento: true, total, enviados: 0, falhas: 0, iniciadoEm: Date.now(), texto, destino };
 
     let nomeDoBot = "o bot";
 
@@ -287,26 +321,53 @@ async function avisoEnviar(client, corpo) {
         nomeDoBot = require("./botNome.js").nomeBot();
     } catch { /* usa o padrão */ }
 
-    // Envia em segundo plano, devagar (1 DM por segundo) para não tomar limite do Discord
-    (async () => {
-        for (const id of lista) {
-            try {
-                const usuario = await client.users.fetch(id);
+    const pausa = () => new Promise(r => setTimeout(r, 1000));
 
-                await usuario.send(`📣 **Aviso de ${nomeDoBot}**\n\n${texto}\n\n-# Você recebeu isto por ser dono de um servidor onde o bot está.`);
+    // Envia em segundo plano, devagar (1 por segundo) para não tomar limite do Discord
+    (async () => {
+        for (const dono of donos) {
+            try {
+                const usuario = await client.users.fetch(dono.id);
+                const onde = dono.servidores.length > 1
+                    ? `Você recebeu isto por ser dono dos servidores: ${dono.servidores.join(", ")}.`
+                    : `Você recebeu isto por ser dono do servidor ${dono.servidores[0]}.`;
+
+                await usuario.send({
+                    content: `📣 **Aviso de ${nomeDoBot}**\n\n${texto}\n\n-# ${onde}`.slice(0, 2000),
+                    allowedMentions: { parse: [] }
+                });
 
                 aviso.enviados++;
             } catch {
                 aviso.falhas++;
             }
 
-            await new Promise(r => setTimeout(r, 1000));
+            await pausa();
+        }
+
+        for (const guild of servidores) {
+            try {
+                const canal = canalDoAviso(guild);
+
+                if (!canal) throw new Error("sem canal");
+
+                await canal.send({
+                    content: `📣 **Aviso de ${nomeDoBot}**\n\n${texto}`.slice(0, 2000),
+                    allowedMentions: { parse: [] }
+                });
+
+                aviso.enviados++;
+            } catch {
+                aviso.falhas++;
+            }
+
+            await pausa();
         }
 
         aviso.andamento = false;
     })().catch(() => { aviso.andamento = false; });
 
-    return ok({ ok: true, destinatarios: lista.length });
+    return ok({ ok: true, destinatarios: total });
 }
 
 // ---------------------------------------------------
@@ -327,7 +388,7 @@ async function rota({ metodo, partes, query, corpo, client }) {
     if (recurso === "premium") {
         if (metodo === "GET" && !a) return ok(await premiumLista(client));
         if (metodo === "POST" && !a) return premiumDar(corpo);
-        if (metodo === "DELETE" && a && b) return premiumRemover(a, b);
+        if (metodo === "DELETE" && a && b) return premiumRemover(client, a, b);
     }
 
     if (recurso === "erros") {

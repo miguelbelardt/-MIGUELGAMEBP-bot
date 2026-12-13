@@ -40,6 +40,7 @@ const painelPremiumServidor = require("./painelPremiumServidor.js");
 const anuncios = require("./anuncios.js");
 const painelDono = require("./painelDono.js");
 const { getPremiumServidor } = require("./database/premiumServidor.js");
+const painelPerfilServidor = require("./painelPerfilServidor.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -181,7 +182,7 @@ function json(res, status, dados) {
     res.end(JSON.stringify(dados));
 }
 
-function lerCorpo(req) {
+function lerCorpo(req, limite = LIMITE_CORPO) {
     return new Promise((resolve, reject) => {
         let tamanho = 0;
         const partes = [];
@@ -189,7 +190,7 @@ function lerCorpo(req) {
         req.on("data", pedaco => {
             tamanho += pedaco.length;
 
-            if (tamanho > LIMITE_CORPO) {
+            if (tamanho > limite) {
                 reject(new Error("grande"));
                 req.destroy();
 
@@ -907,6 +908,27 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, await painelAutorole.ler(guild));
+        }
+
+        const pp = caminho.match(/^\/api\/guilds\/(\d+)\/premium\/perfil$/);
+
+        if (pp) {
+            const guild = await guildAutorizada(req, res, pp[1]);
+
+            if (!guild) return;
+
+            if (req.method === "POST") {
+                const corpo = await lerCorpo(req, 4 * 1024 * 1024);
+                const r = await painelPerfilServidor.salvar(guild, corpo || {});
+
+                if (r?.erro) return json(res, 400, r);
+            } else if (req.method === "DELETE") {
+                await painelPerfilServidor.resetar(guild.client, guild.id);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, await painelPerfilServidor.ler(guild));
         }
 
         const ps = caminho.match(/^\/api\/guilds\/(\d+)\/premium$/);

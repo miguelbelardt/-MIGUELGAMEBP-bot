@@ -2528,6 +2528,9 @@ client.once(
             client
         );
 
+        // Perfil Premium: volta ao padrão quando o Premium do servidor acaba
+        require("./painelPerfilServidor.js").iniciar(client);
+
         // =================================================
         // 🎉 SISTEMA AUTOMÁTICO DOS SORTEIOS
         // =================================================
