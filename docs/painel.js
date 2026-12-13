@@ -2639,13 +2639,129 @@ async function secaoPremium(id, alvo) {
       el("div", { class: "cartao-embed bloco" },
         el("b", {}, "Benefícios"),
         el("span", {}, `🪙 +${d.bonusMoedas}% de moedas no /trabalhar`),
-        el("span", {}, "✨ Multiplicador de XP do servidor liberado (aba Geral)")),
+        el("span", {}, "✨ Multiplicador de XP do servidor liberado (aba Geral)"),
+        el("span", {}, "🎨 Perfil do bot personalizado: nome, foto e banner só neste servidor")),
       el("p", { class: "legenda" }, `Duração: ${d.dias} dias · Seu saldo: ${fmt(d.saldo)} moedas`),
-      el("div", { class: "acoes" }, botao)
+      el("div", { class: "acoes" }, botao),
+      ...(d.ativo ? [perfilBot(id)] : [el("p", { class: "legenda" }, "🎨 Com o Premium ativo você personaliza o nome, a foto e o banner do bot neste servidor.")])
     );
   }
 
   desenhar();
+}
+
+// Redimensiona a imagem escolhida no próprio navegador (fica leve e no formato certo)
+function prepararImagem(arquivo, largura, altura, formato) {
+  return new Promise((resolve, reject) => {
+    if (!arquivo || !arquivo.type.startsWith("image/")) { reject(new Error("Escolha um arquivo de imagem.")); return; }
+
+    const url = URL.createObjectURL(arquivo);
+    const img = new Image();
+
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = largura;
+      c.height = altura;
+
+      // recorta no centro para preencher (como o Discord faz)
+      const escala = Math.max(largura / img.width, altura / img.height);
+      const w = img.width * escala, h = img.height * escala;
+
+      c.getContext("2d").drawImage(img, (largura - w) / 2, (altura - h) / 2, w, h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL(formato, 0.9));
+    };
+
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Não consegui abrir essa imagem.")); };
+    img.src = url;
+  });
+}
+
+function perfilBot(id) {
+  const base = `/api/guilds/${id}/premium/perfil`;
+  const campo = (rotulo, input) => el("label", { class: "campo" }, el("span", {}, rotulo), input);
+  const caixa = el("div", { class: "cartao-embed bloco perfil-bot" }, el("small", { class: "legenda" }, "Carregando perfil…"));
+  let novo = {}; // alterações ainda não salvas: { avatar, banner }
+
+  async function carregar() {
+    try {
+      desenhar(await chamar(base));
+    } catch (e) {
+      caixa.replaceChildren(el("div", { class: "aviso erro" }, e.message));
+    }
+  }
+
+  function desenhar(p) {
+    novo = {};
+
+    const nome = el("input", { type: "text", maxlength: "32", value: p.nome || "", placeholder: p.padrao || "Nome do bot", "aria-label": "Nome do bot neste servidor" });
+    const prevAvatar = el("img", { class: "perfil-avatar", alt: "Foto do bot", ...(p.avatar ? { src: p.avatar } : {}) });
+    const prevBanner = el("div", { class: "perfil-banner" });
+    if (p.banner) prevBanner.style.backgroundImage = `url("${p.banner}")`;
+
+    const entradaAvatar = el("input", { type: "file", accept: "image/*", "aria-label": "Escolher foto" });
+    const entradaBanner = el("input", { type: "file", accept: "image/*", "aria-label": "Escolher banner" });
+
+    entradaAvatar.addEventListener("change", async () => {
+      try {
+        novo.avatar = await prepararImagem(entradaAvatar.files[0], 512, 512, "image/png");
+        prevAvatar.src = novo.avatar;
+      } catch (e) { aviso(e.message, true); }
+    });
+
+    entradaBanner.addEventListener("change", async () => {
+      try {
+        novo.banner = await prepararImagem(entradaBanner.files[0], 960, 540, "image/jpeg");
+        prevBanner.style.backgroundImage = `url("${novo.banner}")`;
+      } catch (e) { aviso(e.message, true); }
+    });
+
+    const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar perfil");
+    const resetar = el("button", { class: "botao botao-claro perigo", type: "button" }, "↩ Voltar ao padrão");
+
+    salvar.addEventListener("click", async () => {
+      const corpo = {};
+      const nomeNovo = nome.value.trim();
+
+      if (nomeNovo !== (p.nome || "")) corpo.nome = nomeNovo;
+      if (novo.avatar) corpo.avatar = novo.avatar;
+      if (novo.banner) corpo.banner = novo.banner;
+
+      if (!Object.keys(corpo).length) { aviso("Nada foi alterado."); return; }
+
+      salvar.disabled = true;
+
+      try {
+        desenhar(await chamar(base, { method: "POST", body: JSON.stringify(corpo) }));
+        aviso("Perfil atualizado ✓ (o Discord pode levar alguns segundos para mostrar)");
+      } catch (e) {
+        aviso(e.message, true);
+        salvar.disabled = false;
+      }
+    });
+
+    resetar.addEventListener("click", async () => {
+      if (!confirm("Voltar nome, foto e banner do bot ao padrão neste servidor?")) return;
+
+      try {
+        desenhar(await chamar(base, { method: "DELETE" }));
+        aviso("Perfil restaurado ✓");
+      } catch (e) { aviso(e.message, true); }
+    });
+
+    caixa.replaceChildren(
+      el("b", {}, "🎨 Perfil do bot neste servidor"),
+      el("span", { class: "legenda" }, "Muda só aqui. As imagens são ajustadas automaticamente (foto quadrada, banner 16:9; GIF animado não é suportado). O Discord limita trocas muito seguidas."),
+      prevBanner,
+      el("div", { class: "perfil-linha" }, prevAvatar, el("div", { class: "perfil-campos" },
+        campo("Nome", nome), campo("Foto", entradaAvatar), campo("Banner", entradaBanner))),
+      el("div", { class: "acoes" }, salvar, resetar)
+    );
+  }
+
+  carregar();
+
+  return caixa;
 }
 
 // ---------- Área do dono (só o dono do bot) ----------
@@ -2996,13 +3112,17 @@ async function telaDono() {
     const texto = el("textarea", { rows: "5", maxlength: "1500", placeholder: "Escreva o aviso…", "aria-label": "Aviso" });
     const enviar = el("button", { class: "botao", type: "button" }, "📣 Enviar aviso");
     const estado = el("div", {});
+    const destino = el("select", { "aria-label": "Para onde enviar" },
+      el("option", { value: "donos" }, `📩 DM para os donos (${num(d.donos ?? d.destinatarios)} pessoas)`),
+      el("option", { value: "servidores" }, `💬 Canal de cada servidor (${num(d.servidores || 0)} servidores)`),
+      el("option", { value: "ambos" }, "📩💬 Os dois"));
 
     function desenharEstado() {
       const a = d.aviso;
 
       estado.replaceChildren(a.iniciadoEm
         ? el("div", { class: "aviso" + (a.andamento ? "" : "") },
-          a.andamento ? `⏳ Enviando… ${num(a.enviados + a.falhas)} de ${num(a.total)}` : `✅ Último envio: ${num(a.enviados)} entregues, ${num(a.falhas)} falhas (DM fechada) em ${data(a.iniciadoEm)}.`)
+          a.andamento ? `⏳ Enviando… ${num(a.enviados + a.falhas)} de ${num(a.total)}` : `✅ Último envio: ${num(a.enviados)} entregues, ${num(a.falhas)} falhas (DM fechada ou sem canal onde o bot possa escrever) em ${data(a.iniciadoEm)}.`)
         : "");
     }
 
@@ -3023,11 +3143,15 @@ async function telaDono() {
     enviar.addEventListener("click", async () => {
       const t = texto.value.trim();
 
-      if (!confirm(`Enviar este aviso por DM para ${num(d.destinatarios)} dono(s) de servidor?\n\nIsso não dá para desfazer.`)) return;
+      const quantos = destino.value === "donos" ? `${num(d.donos ?? d.destinatarios)} dono(s) por DM`
+        : destino.value === "servidores" ? `${num(d.servidores || 0)} servidor(es) (um canal em cada)`
+          : `${num(d.donos ?? d.destinatarios)} dono(s) por DM e ${num(d.servidores || 0)} servidor(es)`;
+
+      if (!confirm(`Enviar este aviso para ${quantos}?\n\nIsso não dá para desfazer.`)) return;
 
       enviar.disabled = true;
 
-      if (await tentar(() => api("POST", "/aviso", { texto: t, confirmar: true }), "Envio iniciado ✓")) {
+      if (await tentar(() => api("POST", "/aviso", { texto: t, destino: destino.value, confirmar: true }), "Envio iniciado ✓")) {
         d = await api("GET", "/aviso");
         desenharEstado();
         acompanhar();
@@ -3037,8 +3161,8 @@ async function telaDono() {
     });
 
     corpo.replaceChildren(
-      el("p", { class: "legenda" }, `Vai para ${num(d.destinatarios)} dono(s) de servidor (cada pessoa recebe uma vez). O envio é devagar (1 por segundo) e só pode ser repetido depois de 10 minutos. Use com moderação: muitos avisos por DM podem incomodar e gerar denúncias.`),
-      campo("Texto do aviso", texto), el("div", { class: "acoes" }, enviar), estado);
+      el("p", { class: "legenda" }, `Cada dono recebe uma mensagem só, mesmo com vários servidores (a mensagem lista os servidores dele). No canal, vai uma mensagem por servidor (canal de sistema ou o primeiro onde o bot pode escrever; menções são bloqueadas). O envio é devagar (1 por segundo) e só pode ser repetido depois de 10 minutos. Use com moderação: muitos avisos por DM podem incomodar e gerar denúncias.`),
+      campo("Para onde enviar", destino), campo("Texto do aviso", texto), el("div", { class: "acoes" }, enviar), estado);
 
     desenharEstado();
 
