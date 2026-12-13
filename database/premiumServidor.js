@@ -146,7 +146,17 @@ async function saldoDe(userId) {
     return linhas[0] ? Number(linhas[0].saldo) : 0;
 }
 
+// Tira o Premium de um servidor (usado pela área do dono no site)
+async function removerPremiumServidor(guildId) {
+    await prepararTabela();
+
+    await mysqlPool.query("DELETE FROM premium_servidores WHERE guild_id = ?", [guildId]);
+
+    cache.delete(guildId);
+}
+
 module.exports = {
+    removerPremiumServidor,
     PRECO_PREMIUM_SERVIDOR,
     DIAS_PREMIUM_SERVIDOR,
     BONUS_MOEDAS_SERVIDOR,
