@@ -141,7 +141,9 @@ async function telaServidores() {
       el("span", {}, eu.nome),
       sair
     ),
-    ...(eu.dono ? [el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaAnuncios }, "📢 Anúncios do site")] : []),
+    ...(eu.dono ? [el("div", { class: "botoes-linha" },
+      el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaAnuncios }, "📢 Anúncios do site"),
+      el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaDono }, "🛠️ Área do dono"))] : []),
     el("h1", {}, "Seus servidores"),
     el("p", { class: "legenda" }, "Servidores onde o bot está e você tem permissão de Administrador ou Gerenciar Servidor.")
   );
@@ -2644,6 +2646,431 @@ async function secaoPremium(id, alvo) {
   }
 
   desenhar();
+}
+
+// ---------- Área do dono (só o dono do bot) ----------
+
+async function telaDono() {
+  const ABAS = [
+    ["monitor", "📊 Monitor"], ["servidores", "🏰 Servidores"], ["premium", "💎 Premium"], ["erros", "❌ Erros"],
+    ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"]
+  ];
+
+  let aba = "monitor";
+  let timer = null;
+
+  const corpo = el("div", {});
+  const abas = el("div", { class: "abas", role: "tablist" });
+
+  const api = (metodo, caminho, dados) =>
+    chamar("/api/dono" + caminho, { method: metodo, ...(dados ? { body: JSON.stringify(dados) } : {}) });
+
+  const num = n => Number(n).toLocaleString("pt-BR");
+  const data = ms => new Date(ms).toLocaleString("pt-BR");
+
+  function duracao(ms) {
+    const s = Math.floor(ms / 1000);
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+
+    return (d ? d + "d " : "") + (h || d ? h + "h " : "") + m + "min";
+  }
+
+  function parar() { if (timer) { clearInterval(timer); timer = null; } }
+
+  // executa uma ação e mostra o erro (se houver) em vez de quebrar a tela
+  async function tentar(fn, ok) {
+    try {
+      const r = await fn();
+      if (ok) aviso(ok);
+      return r;
+    } catch (e) {
+      aviso(e.message, true);
+      return null;
+    }
+  }
+
+  function campo(titulo, entrada) {
+    return el("label", { class: "campo" }, el("b", {}, titulo), entrada);
+  }
+
+  function barra(rotulo, valor, maximo, extra = "") {
+    const f = el("i", {});
+    f.style.width = (maximo ? Math.max(2, Math.round(valor / maximo * 100)) : 0) + "%";
+
+    return el("div", { class: "dono-barra" },
+      el("span", { class: "dono-barra-rotulo" }, rotulo),
+      el("div", { class: "dono-barra-trilho" }, f),
+      el("span", { class: "dono-barra-valor" }, num(valor) + extra));
+  }
+
+  // ----- Monitor -----
+  async function abaMonitor() {
+    const grade = el("div", { class: "dono-grade" });
+
+    async function atualizar() {
+      const d = await api("GET", "/monitor");
+      const itens = [
+        ["🟢 Status", d.online ? "Online" : "Offline"],
+        ["⏱️ Ligado há", duracao(d.ligadoHaMs)],
+        ["🏓 Ping do Discord", d.pingWs >= 0 ? d.pingWs + " ms" : "—"],
+        ["🗄️ Ping do banco", d.pingBanco === null ? "—" : d.pingBanco + " ms"],
+        ["🏰 Servidores", num(d.servidores)],
+        ["👥 Membros (soma)", num(d.membros)],
+        ["🧩 Comandos", num(d.comandos)],
+        ["💾 Memória", `${d.memoriaMb} MB (heap ${d.heapMb} MB)`],
+        ["🖥️ Carga da CPU", `${d.cpuCarga} (${d.cpus} núcleo${d.cpus > 1 ? "s" : ""})`],
+        ["🟩 Node", d.node],
+        ["📦 discord.js", d.discordJs || "—"],
+        ["❌ Erros guardados", num(d.errosRecentes)]
+      ];
+
+      grade.replaceChildren(...itens.map(([t, v]) => el("div", { class: "dono-stat" }, el("span", {}, t), el("b", {}, v))));
+    }
+
+    corpo.replaceChildren(el("p", { class: "legenda" }, "Atualiza sozinho a cada 5 segundos."), grade);
+
+    await atualizar();
+
+    timer = setInterval(() => {
+      if (!document.body.contains(grade)) { parar(); return; }
+      atualizar().catch(() => { });
+    }, 5000);
+  }
+
+  // ----- Servidores -----
+  async function abaServidores() {
+    const d = await api("GET", "/servidores");
+    const busca = el("input", { type: "search", placeholder: "Buscar servidor…", "aria-label": "Buscar servidor" });
+    const lista = el("div", {});
+
+    function desenhar() {
+      const t = busca.value.trim().toLowerCase();
+      const itens = d.servidores.filter(s => !t || s.nome.toLowerCase().includes(t) || s.id.includes(t));
+
+      lista.replaceChildren(...(itens.length ? itens.map(s => {
+        const sair = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "Sair");
+
+        sair.addEventListener("click", async () => {
+          if (!confirm(`Fazer o bot sair do servidor "${s.nome}"?`)) return;
+
+          sair.disabled = true;
+
+          if (await tentar(() => api("DELETE", "/servidores/" + s.id), "O bot saiu do servidor ✓")) {
+            d.servidores = d.servidores.filter(x => x.id !== s.id);
+            desenhar();
+          } else sair.disabled = false;
+        });
+
+        return el("div", { class: "opcao" },
+          el("div", { class: "txt" },
+            el("b", {}, (s.premiumAte ? "💎 " : "") + s.nome),
+            el("span", {}, `${num(s.membros)} membros · ID ${s.id} · dono ${s.donoId}` +
+              (s.premiumAte ? ` · Premium até ${data(s.premiumAte)}` : "") +
+              (s.entrouEm ? ` · entrou em ${new Date(s.entrouEm).toLocaleDateString("pt-BR")}` : ""))),
+          sair);
+      }) : [el("p", { class: "legenda" }, "Nenhum servidor encontrado.")]));
+    }
+
+    busca.addEventListener("input", desenhar);
+    corpo.replaceChildren(el("p", { class: "legenda" }, `${num(d.servidores.length)} servidores`), busca, lista);
+    desenhar();
+  }
+
+  // ----- Premium -----
+  async function abaPremium() {
+    let d = await api("GET", "/premium");
+
+    const tipo = el("select", { "aria-label": "Tipo" }, el("option", { value: "usuario" }, "Usuário"), el("option", { value: "servidor" }, "Servidor"));
+    const id = el("input", { type: "text", inputmode: "numeric", placeholder: "ID", maxlength: "25", "aria-label": "ID" });
+    const dias = el("input", { type: "number", min: "1", max: "3650", value: "30", "aria-label": "Dias" });
+    const dar = el("button", { class: "botao", type: "button" }, "💎 Dar Premium");
+    const listas = el("div", {});
+
+    dar.addEventListener("click", async () => {
+      dar.disabled = true;
+
+      if (await tentar(() => api("POST", "/premium", { tipo: tipo.value, id: id.value.trim(), dias: Number(dias.value) }), "Premium entregue ✓")) {
+        d = await api("GET", "/premium");
+        desenhar();
+      }
+
+      dar.disabled = false;
+    });
+
+    function linha(t, x) {
+      const tirar = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "Remover");
+
+      tirar.addEventListener("click", async () => {
+        if (!confirm("Tirar o Premium agora?")) return;
+
+        if (await tentar(() => api("DELETE", `/premium/${t}/${x.id}`), "Premium removido ✓")) {
+          d = await api("GET", "/premium");
+          desenhar();
+        }
+      });
+
+      return el("div", { class: "opcao" },
+        el("div", { class: "txt" },
+          el("b", {}, (x.ativo ? "✅ " : "⌛ ") + (x.nome || x.id)),
+          el("span", {}, `ID ${x.id} · ${x.ativo ? "vence" : "venceu"} em ${data(x.expiraEm)}`)),
+        tirar);
+    }
+
+    function desenhar() {
+      listas.replaceChildren(
+        el("h2", {}, `Usuários (${d.usuarios.length})`),
+        ...(d.usuarios.length ? d.usuarios.map(x => linha("usuario", x)) : [el("p", { class: "legenda" }, "Ninguém ainda.")]),
+        el("h2", {}, `Servidores (${d.servidores.length})`),
+        ...(d.servidores.length ? d.servidores.map(x => linha("servidor", x)) : [el("p", { class: "legenda" }, "Nenhum ainda.")]));
+    }
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "Se já tem Premium, os dias são somados."),
+      campo("Tipo", tipo), campo("ID do usuário ou do servidor", id), campo("Dias", dias),
+      el("div", { class: "acoes" }, dar), listas);
+
+    desenhar();
+  }
+
+  // ----- Erros -----
+  async function abaErros() {
+    let d = await api("GET", "/erros");
+    const lista = el("div", {});
+    const limpar = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "🗑️ Limpar");
+    const recarregar = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🔄 Atualizar");
+
+    function desenhar() {
+      lista.replaceChildren(...(d.erros.length ? d.erros.map(e =>
+        el("div", { class: "cartao-embed bloco" }, el("small", {}, data(e.em)), el("pre", { class: "dono-erro" }, e.texto)))
+        : [el("div", { class: "aviso" }, "✅ Nenhum erro guardado desde que o bot ligou.")]));
+    }
+
+    recarregar.addEventListener("click", async () => { const r = await tentar(() => api("GET", "/erros")); if (r) { d = r; desenhar(); } });
+    limpar.addEventListener("click", async () => {
+      if (!confirm("Limpar a lista de erros?")) return;
+      const r = await tentar(() => api("DELETE", "/erros"), "Lista limpa ✓");
+      if (r) { d = r; desenhar(); }
+    });
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "Últimos erros do console (ficam na memória; somem quando o bot reinicia)."),
+      el("div", { class: "botoes-linha" }, recarregar, limpar), lista);
+
+    desenhar();
+  }
+
+  // ----- Uso dos comandos -----
+  async function abaUso(dias = 7) {
+    const d = await api("GET", "/uso?dias=" + dias);
+    const sel = el("select", { "aria-label": "Período" }, ...[1, 7, 14, 30, 90].map(n => el("option", { value: String(n) }, n === 1 ? "Hoje" : `Últimos ${n} dias`)));
+    sel.value = String(dias);
+    sel.addEventListener("change", () => abaUso(Number(sel.value)).catch(e => aviso(e.message, true)));
+
+    const maxCmd = Math.max(1, ...d.comandos.map(c => c.total));
+    const maxDia = Math.max(1, ...d.porDia.map(c => c.total));
+
+    corpo.replaceChildren(
+      campo("Período", sel),
+      el("p", { class: "legenda" }, `${num(d.total)} comandos no período (a contagem começa quando esta versão for ao ar).`),
+      el("h2", {}, "Mais usados"),
+      ...(d.comandos.length ? d.comandos.map(c => barra("/" + c.comando, c.total, maxCmd)) : [el("p", { class: "legenda" }, "Sem dados ainda.")]),
+      el("h2", {}, "Por dia"),
+      ...(d.porDia.length ? d.porDia.map(c => barra(c.dia.slice(5).split("-").reverse().join("/"), c.total, maxDia)) : [el("p", { class: "legenda" }, "Sem dados ainda.")]));
+  }
+
+  // ----- Bloqueios -----
+  async function abaBloqueios() {
+    let d = await api("GET", "/bloqueios");
+
+    const tipo = el("select", { "aria-label": "Tipo" }, el("option", { value: "usuario" }, "Usuário"), el("option", { value: "servidor" }, "Servidor"));
+    const id = el("input", { type: "text", inputmode: "numeric", placeholder: "ID", maxlength: "25", "aria-label": "ID" });
+    const motivo = el("input", { type: "text", maxlength: "200", placeholder: "Motivo (opcional)", "aria-label": "Motivo" });
+    const add = el("button", { class: "botao", type: "button" }, "🚫 Bloquear");
+    const listas = el("div", {});
+
+    add.addEventListener("click", async () => {
+      add.disabled = true;
+      const r = await tentar(() => api("POST", "/bloqueios", { tipo: tipo.value, id: id.value.trim(), motivo: motivo.value }), "Bloqueado ✓");
+      add.disabled = false;
+      if (r) { d = r; id.value = ""; motivo.value = ""; desenhar(); }
+    });
+
+    function linha(t, x) {
+      const tirar = el("button", { class: "botao botao-pequeno", type: "button" }, "Desbloquear");
+
+      tirar.addEventListener("click", async () => {
+        const r = await tentar(() => api("DELETE", `/bloqueios/${t}/${x.id}`), "Desbloqueado ✓");
+        if (r) { d = r; desenhar(); }
+      });
+
+      return el("div", { class: "opcao" },
+        el("div", { class: "txt" }, el("b", {}, x.id), el("span", {}, (x.motivo || "Sem motivo") + (x.criadoEm ? " · " + data(x.criadoEm) : ""))),
+        tirar);
+    }
+
+    function desenhar() {
+      listas.replaceChildren(
+        el("h2", {}, `Usuários (${d.usuarios.length})`),
+        ...(d.usuarios.length ? d.usuarios.map(x => linha("usuario", x)) : [el("p", { class: "legenda" }, "Nenhum.")]),
+        el("h2", {}, `Servidores (${d.servidores.length})`),
+        ...(d.servidores.length ? d.servidores.map(x => linha("servidor", x)) : [el("p", { class: "legenda" }, "Nenhum.")]));
+    }
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "Quem está bloqueado não consegue usar nenhum comando (o bot ignora). Vale em até 1 minuto."),
+      campo("Tipo", tipo), campo("ID", id), campo("Motivo", motivo), el("div", { class: "acoes" }, add), listas);
+
+    desenhar();
+  }
+
+  // ----- Economia e ADMs -----
+  async function abaEconomia() {
+    const id = el("input", { type: "text", inputmode: "numeric", placeholder: "ID do usuário", maxlength: "25", "aria-label": "ID do usuário" });
+    const buscar = el("button", { class: "botao", type: "button" }, "🔎 Buscar");
+    const resultado = el("div", {});
+    const admsBox = el("div", {});
+
+    async function mostrar(u) {
+      const modo = el("select", { "aria-label": "Modo" }, el("option", { value: "somar" }, "Somar / tirar"), el("option", { value: "definir" }, "Definir saldo"));
+      const valor = el("input", { type: "number", step: "1", placeholder: "Valor (negativo tira)", "aria-label": "Valor" });
+      const aplicar = el("button", { class: "botao", type: "button" }, "💾 Aplicar");
+
+      aplicar.addEventListener("click", async () => {
+        if (!confirm(`Aplicar a mudança no saldo de ${u.nome || u.id}?`)) return;
+
+        aplicar.disabled = true;
+        const r = await tentar(() => api("POST", "/economia/" + u.id, { modo: modo.value, valor: Number(valor.value) }), "Saldo atualizado ✓");
+        aplicar.disabled = false;
+        if (r) mostrar(r);
+      });
+
+      resultado.replaceChildren(
+        el("div", { class: "cartao-embed bloco" },
+          el("b", {}, u.nome || "Usuário sem nome em cache"),
+          el("span", {}, `ID ${u.id}`),
+          el("span", {}, `💰 Saldo: ${num(u.saldo)} moedas`),
+          el("span", {}, `✨ XP: ${num(u.xp)} · 🔥 Sequência do daily: ${num(u.sequencia)}`),
+          u.existe ? "" : el("span", {}, "Ainda não tem registro (será criado ao aplicar).")),
+        campo("O que fazer", modo), campo("Valor", valor), el("div", { class: "acoes" }, aplicar));
+    }
+
+    buscar.addEventListener("click", async () => {
+      const u = await tentar(() => api("GET", "/economia/" + id.value.trim()));
+      if (u) mostrar(u);
+    });
+
+    async function desenharAdms() {
+      const d = await api("GET", "/adms");
+      const novo = el("input", { type: "text", inputmode: "numeric", placeholder: "ID do novo ADM", maxlength: "25", "aria-label": "ID do novo ADM" });
+      const add = el("button", { class: "botao botao-pequeno", type: "button" }, "➕ Adicionar");
+
+      add.addEventListener("click", async () => {
+        if (await tentar(() => api("POST", "/adms", { id: novo.value.trim() }), "ADM adicionado ✓")) desenharAdms();
+      });
+
+      admsBox.replaceChildren(
+        el("h2", {}, `ADMs do bot (${d.adms.length})`),
+        el("p", { class: "legenda" }, "ADMs usam os comandos de administração do bot (como /dar-premium)."),
+        ...d.adms.map(a => {
+          const tirar = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "Remover");
+
+          tirar.addEventListener("click", async () => {
+            if (!confirm(`Remover ${a.nome || a.id} dos ADMs?`)) return;
+            if (await tentar(() => api("DELETE", "/adms/" + a.id), "ADM removido ✓")) desenharAdms();
+          });
+
+          return el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, a.nome || a.id), el("span", {}, "ID " + a.id)), tirar);
+        }),
+        campo("Adicionar ADM", novo), el("div", { class: "acoes" }, add));
+    }
+
+    corpo.replaceChildren(
+      el("h2", {}, "Saldo de um usuário"), campo("ID", id), el("div", { class: "acoes" }, buscar), resultado, admsBox);
+
+    await desenharAdms();
+  }
+
+  // ----- Avisos aos donos dos servidores -----
+  async function abaAvisos() {
+    let d = await api("GET", "/aviso");
+    const texto = el("textarea", { rows: "5", maxlength: "1500", placeholder: "Escreva o aviso…", "aria-label": "Aviso" });
+    const enviar = el("button", { class: "botao", type: "button" }, "📣 Enviar aviso");
+    const estado = el("div", {});
+
+    function desenharEstado() {
+      const a = d.aviso;
+
+      estado.replaceChildren(a.iniciadoEm
+        ? el("div", { class: "aviso" + (a.andamento ? "" : "") },
+          a.andamento ? `⏳ Enviando… ${num(a.enviados + a.falhas)} de ${num(a.total)}` : `✅ Último envio: ${num(a.enviados)} entregues, ${num(a.falhas)} falhas (DM fechada) em ${data(a.iniciadoEm)}.`)
+        : "");
+    }
+
+    async function acompanhar() {
+      parar();
+
+      timer = setInterval(async () => {
+        if (!document.body.contains(estado)) { parar(); return; }
+
+        try {
+          d = await api("GET", "/aviso");
+          desenharEstado();
+          if (!d.aviso.andamento) parar();
+        } catch { parar(); }
+      }, 2000);
+    }
+
+    enviar.addEventListener("click", async () => {
+      const t = texto.value.trim();
+
+      if (!confirm(`Enviar este aviso por DM para ${num(d.destinatarios)} dono(s) de servidor?\n\nIsso não dá para desfazer.`)) return;
+
+      enviar.disabled = true;
+
+      if (await tentar(() => api("POST", "/aviso", { texto: t, confirmar: true }), "Envio iniciado ✓")) {
+        d = await api("GET", "/aviso");
+        desenharEstado();
+        acompanhar();
+      }
+
+      enviar.disabled = false;
+    });
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, `Vai para ${num(d.destinatarios)} dono(s) de servidor (cada pessoa recebe uma vez). O envio é devagar (1 por segundo) e só pode ser repetido depois de 10 minutos. Use com moderação: muitos avisos por DM podem incomodar e gerar denúncias.`),
+      campo("Texto do aviso", texto), el("div", { class: "acoes" }, enviar), estado);
+
+    desenharEstado();
+
+    if (d.aviso.andamento) acompanhar();
+  }
+
+  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos };
+
+  async function abrir(nova) {
+    aba = nova;
+    parar();
+
+    for (const b of abas.children) b.setAttribute("aria-selected", String(b.dataset.aba === aba));
+
+    corpo.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
+
+    try {
+      await RENDER[aba]();
+    } catch (e) {
+      corpo.replaceChildren(el("div", { class: "aviso erro" }, e.message));
+    }
+  }
+
+  abas.replaceChildren(...ABAS.map(([k, nome]) =>
+    el("button", { class: "aba", type: "button", role: "tab", "data-aba": k, "aria-selected": String(k === aba), onclick: () => abrir(k) }, nome)));
+
+  app.replaceChildren(
+    el("button", { class: "link", type: "button", onclick: () => { parar(); telaServidores(); } }, "← Voltar"),
+    el("h1", {}, "🛠️ Área do dono"),
+    abas, corpo);
+
+  await abrir("monitor");
 }
 
 function tela() {

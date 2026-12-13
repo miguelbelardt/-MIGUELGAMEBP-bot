@@ -291,3 +291,15 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 /* logo do bot no topo */
 .logo-bot{width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:2px}
 .marca{display:inline-flex;align-items:center;gap:8px}
+
+/* ---------- Área do dono ---------- */
+.dono-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:12px 0}
+.dono-stat{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--borda);border-radius:12px;background:var(--cartao)}
+.dono-stat span{font-size:.8rem;color:var(--suave)}
+.dono-stat b{font-size:1.05rem;word-break:break-word}
+.dono-erro{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:.78rem;max-height:240px;overflow:auto}
+.dono-barra{display:grid;grid-template-columns:minmax(70px,140px) 1fr auto;align-items:center;gap:10px;margin:6px 0;font-size:.85rem}
+.dono-barra-rotulo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dono-barra-trilho{height:10px;border-radius:99px;background:var(--borda);overflow:hidden}
+.dono-barra-trilho i{display:block;height:100%;background:var(--cor);border-radius:99px}
+.dono-barra-valor{color:var(--suave);font-variant-numeric:tabular-nums}
