@@ -38,6 +38,7 @@ const painelContador = require("./painelContador.js");
 const painelAutorole = require("./painelAutorole.js");
 const painelPremiumServidor = require("./painelPremiumServidor.js");
 const anuncios = require("./anuncios.js");
+const painelDono = require("./painelDono.js");
 const { getPremiumServidor } = require("./database/premiumServidor.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
@@ -840,6 +841,29 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, { ...(await painelContador.ler(guild)), resultado: r || undefined });
+        }
+
+        // Área do dono (monitor, servidores, premium, erros, uso, bloqueios, economia, avisos)
+        if (caminho.startsWith("/api/dono/")) {
+            const s = usuarioDaRequisicao(req);
+
+            if (!s) return json(res, 401, { erro: "Faça login de novo." });
+            if (!(await ehDono(s.id))) return json(res, 403, { erro: "Só o dono do bot pode usar esta área." });
+
+            const partes = caminho.slice("/api/dono/".length).split("/").filter(Boolean).map(decodeURIComponent);
+
+            let corpo = {};
+
+            if (req.method === "POST" || req.method === "PUT") corpo = await lerCorpo(req);
+
+            // o dono nunca pode ser bloqueado
+            if (partes[0] === "bloqueios" && req.method === "POST" && corpo?.tipo === "usuario" && (await ehDono(String(corpo.id || "")))) {
+                return json(res, 400, { erro: "Não dá para bloquear o dono do bot." });
+            }
+
+            const r = await painelDono.rota({ metodo: req.method, partes, query: url.searchParams, corpo, client });
+
+            return json(res, r.status, r.dados);
         }
 
         // Anúncios do site: leitura pública; criar/editar/excluir só o dono do bot

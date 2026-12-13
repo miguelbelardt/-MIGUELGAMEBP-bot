@@ -31,6 +31,8 @@ const leave = require("./comandos/leave");
 const reactrole = require("./comandos/reactrole");
 const criarcall = require("./comandos/criarcall");
 
+const monitor = require("./monitor.js");
+
 // =====================================================
 // 🛡️ PROTEÇÃO E LOGS DE ERROS DO NODE
 // =====================================================
@@ -2868,6 +2870,20 @@ client.on(
             return;
         }
 
+        // Bloqueados (área do dono no site) são ignorados em silêncio
+        if (
+            monitor.estaBloqueado(
+                message.author.id,
+                message.guild?.id
+            )
+        ) {
+            return;
+        }
+
+        monitor.registrarUso(
+            nomeComando
+        );
+
         console.log(
             `📩 Comando por prefixo: ${message.content}`
         );
@@ -4169,6 +4185,29 @@ client.on(
 
             return;
         }
+
+        const bloqueio =
+            monitor.estaBloqueado(
+                interaction.user.id,
+                interaction.guildId
+            );
+
+        if (bloqueio) {
+
+            return interaction.reply({
+                content:
+                    bloqueio === "servidor"
+                        ? "🚫 Este servidor foi impedido de usar o bot."
+                        : "🚫 Você foi impedido de usar o bot.",
+
+                flags:
+                    MessageFlags.Ephemeral
+            }).catch(() => { });
+        }
+
+        monitor.registrarUso(
+            interaction.commandName
+        );
 
         try {
 
