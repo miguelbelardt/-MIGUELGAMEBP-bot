@@ -61,6 +61,48 @@ function animarContagem(alvo, destino, duracao = 4800) {
   });
 }
 
+const DIA_MS = 24 * 60 * 60 * 1000;
+const RAIO = 54;
+const CIRCUNFERENCIA = 2 * Math.PI * RAIO;
+
+function svg(tag, atributos = {}, ...filhos) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+
+  for (const [k, v] of Object.entries(atributos)) e.setAttribute(k, v);
+
+  e.append(...filhos);
+
+  return e;
+}
+
+// Chuva de confete rápida (só enfeite; some sozinha e respeita "reduzir movimento")
+function confete(alvo) {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+  const cores = ["#8b7bff", "#4fd1c5", "#fbbf24", "#fb7185", "#38bdf8"];
+  const caixa = el("div", { class: "confete", "aria-hidden": "true" });
+
+  for (let i = 0; i < 36; i++) {
+    const p = el("i", {});
+    p.style.left = Math.round(Math.random() * 100) + "%";
+    p.style.background = cores[i % cores.length];
+    p.style.animationDelay = (Math.random() * 0.4).toFixed(2) + "s";
+    p.style.animationDuration = (1.4 + Math.random() * 1.2).toFixed(2) + "s";
+    p.style.setProperty("--giro", Math.round(Math.random() * 720 - 360) + "deg");
+    caixa.append(p);
+  }
+
+  alvo.append(caixa);
+  setTimeout(() => caixa.remove(), 3200);
+}
+
+function estatistica(icone, titulo, valor, destaque = "") {
+  return el("div", { class: "estat " + destaque },
+    el("span", { class: "estat-ico", "aria-hidden": "true" }, icone),
+    el("small", {}, titulo),
+    el("b", {}, valor));
+}
+
 async function resgatarDaily(botao, caixaResultado) {
   if (animando) return;
 
@@ -98,6 +140,7 @@ async function resgatarDaily(botao, caixaResultado) {
   animando = false;
 
   aviso("Daily resgatado ✓");
+  confete(document.getElementById("daily") || document.body);
   montarDaily();
 }
 
@@ -119,13 +162,7 @@ async function montarDaily() {
     return;
   }
 
-  const sequencia = d.nuncaPegou
-    ? "Você ainda não pegou nenhum daily."
-    : d.sequenciaPerdida
-      ? "Sequência perdida. Pegue hoje pra recomeçar!"
-      : `🔥 Sequência: ${d.sequencia} dia(s)`;
-
-  const estado = el("b", {});
+  const estado = el("b", { class: "estado-daily" });
   const caixaResultado = el("div", { class: "resultado-daily" });
 
   if (ultimoResultado && !d.disponivel) {
@@ -136,9 +173,23 @@ async function montarDaily() {
     );
   }
 
+  // anel que mostra quanto do dia já passou (esvazia até a meia-noite)
+  const progresso = svg("circle", { class: "anel-progresso", cx: "60", cy: "60", r: String(RAIO), fill: "none", "stroke-width": "8", "stroke-linecap": "round", transform: "rotate(-90 60 60)" });
+  progresso.style.strokeDasharray = String(CIRCUNFERENCIA);
+
+  const anel = svg("svg", { class: "anel-svg", viewBox: "0 0 120 120", "aria-hidden": "true" },
+    svg("circle", { class: "anel-fundo", cx: "60", cy: "60", r: String(RAIO), fill: "none", "stroke-width": "8" }),
+    progresso);
+
+  const tempo = el("span", { class: "anel-tempo" });
+  const proximo = el("b", {});
+
   function desenharEstado() {
     if (d.disponivel) {
-      estado.textContent = "🎁 Seu daily está disponível!";
+      estado.textContent = "Seu daily está disponível!";
+      tempo.textContent = "";
+      proximo.textContent = "Agora";
+      progresso.style.strokeDashoffset = "0";
       pilula("ok", "Disponível agora", "Reseta à meia-noite");
 
       return;
@@ -152,7 +203,10 @@ async function montarDaily() {
       return;
     }
 
-    estado.textContent = `⏳ Próximo daily em ${formatarRestante(restante)}`;
+    estado.textContent = "Daily já coletado";
+    tempo.textContent = formatarRestante(restante);
+    proximo.textContent = formatarRestante(restante);
+    progresso.style.strokeDashoffset = String(CIRCUNFERENCIA * Math.min(1, restante / DIA_MS));
     pilula("espera", "Já coletado", `Reseta em ${formatarRestante(restante)}`);
   }
 
@@ -188,12 +242,20 @@ async function montarDaily() {
       ? "Receba uma DM quando o próximo daily estiver disponível."
       : "O aviso liga sozinho quando você resgatar o daily.";
 
+  const sequenciaTexto = d.nuncaPegou ? "—" : d.sequenciaPerdida ? "Perdida" : `${d.sequencia} dia${d.sequencia === 1 ? "" : "s"}`;
+
   alvo.replaceChildren(
-    el("div", { class: "opcao" },
-      el("div", { class: "txt" }, el("b", {}, `💰 Saldo: ${numero(d.saldo)} moedas`), el("span", {}, sequencia))),
-    el("div", { class: "opcao daily-centro" }, estado, ...(botao ? [botao] : []), caixaResultado),
-    ...(d.disponivel ? [] : [el("div", { class: "opcao" },
-      el("div", { class: "txt" }, el("b", {}, "✅ Você já coletou hoje"), el("span", {}, "Volte amanhã depois das 00:00 (horário de Brasília) para uma nova coleta.")))]),
+    el("div", { class: "cartao-daily" + (d.disponivel ? " pronto" : "") },
+      el("div", { class: "anel" }, anel,
+        el("div", { class: "anel-centro" }, el("span", { class: "presente", "aria-hidden": "true" }, d.disponivel ? "🎁" : "✅"), tempo)),
+      estado,
+      ...(botao ? [botao] : []),
+      caixaResultado,
+      ...(d.sequenciaPerdida ? [el("small", { class: "dica-daily" }, "Sua sequência foi perdida. Pegue hoje para recomeçar!")] : [])),
+    el("div", { class: "estats" },
+      estatistica("💰", "Seu saldo", numero(d.saldo)),
+      estatistica("🔥", "Sequência", sequenciaTexto, d.sequenciaPerdida ? "perdida" : ""),
+      el("div", { class: "estat" }, el("span", { class: "estat-ico", "aria-hidden": "true" }, "⏳"), el("small", {}, "Próximo daily"), proximo)),
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, "🔔 Aviso por DM"), el("span", {}, dica)),
       el("label", { class: "interruptor" }, caixa, el("i")))
