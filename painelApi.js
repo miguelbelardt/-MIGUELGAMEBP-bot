@@ -41,6 +41,7 @@ const anuncios = require("./anuncios.js");
 const painelDono = require("./painelDono.js");
 const { getPremiumServidor } = require("./database/premiumServidor.js");
 const painelPerfilServidor = require("./painelPerfilServidor.js");
+const avisosServidor = require("./avisosServidor.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -908,6 +909,27 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, await painelAutorole.ler(guild));
+        }
+
+        const av = caminho.match(/^\/api\/guilds\/(\d+)\/avisos$/);
+
+        if (av) {
+            const guild = await guildAutorizada(req, res, av[1]);
+
+            if (!guild) return;
+
+            if (req.method === "PUT") {
+                const corpo = await lerCorpo(req);
+                const canal = corpo?.canal ? String(corpo.canal) : null;
+
+                if (canal && !canalValido(guild, canal)) return json(res, 400, { erro: "Canal inválido." });
+
+                await avisosServidor.definir(guild.id, canal);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, { canal: await avisosServidor.obter(guild.id), canais: canaisDeTexto(guild) });
         }
 
         const pp = caminho.match(/^\/api\/guilds\/(\d+)\/premium\/perfil$/);

@@ -268,13 +268,22 @@ function destinatarios(client) {
     return [...porDono].map(([id, servidores]) => ({ id, servidores }));
 }
 
-// Um canal por servidor: o canal de sistema, ou o primeiro de texto onde o bot pode escrever
-function canalDoAviso(guild) {
+// Um canal por servidor: o que o servidor escolheu no site; se não escolheu
+// (ou o canal sumiu / o bot não pode escrever), o canal de sistema ou o
+// primeiro de texto onde o bot pode escrever.
+async function canalDoAviso(guild) {
     const eu = guild.members.me;
 
     if (!eu) return null;
 
     const pode = c => c?.isTextBased?.() && !c.isThread?.() && c.permissionsFor(eu)?.has(["ViewChannel", "SendMessages"]);
+
+    try {
+        const escolhido = await require("./avisosServidor.js").obter(guild.id);
+        const canal = escolhido ? guild.channels.cache.get(escolhido) : null;
+
+        if (pode(canal)) return canal;
+    } catch { /* usa o automático */ }
 
     if (pode(guild.systemChannel)) return guild.systemChannel;
 
@@ -347,7 +356,7 @@ async function avisoEnviar(client, corpo) {
 
         for (const guild of servidores) {
             try {
-                const canal = canalDoAviso(guild);
+                const canal = await canalDoAviso(guild);
 
                 if (!canal) throw new Error("sem canal");
 
