@@ -49,6 +49,7 @@ async function ler(guild, userId) {
     return {
         ativo: premium.ativo,
         nome: membro.nick || "",
+        bio: membro.bio || "",
         avatar: cdn(guild.id, meuId, "avatar", membro.avatar),
         banner: cdn(guild.id, meuId, "banner", membro.banner),
         padrao: guild.client.user.username
@@ -80,6 +81,15 @@ async function salvar(guild, corpo) {
         if (/@(everyone|here)|<@/i.test(nome)) return { erro: "O nome não pode ter menções." };
 
         corpoDiscord.nick = nome || null; // vazio volta ao nome padrão
+    }
+
+    if (corpo.bio !== undefined) {
+        const bio = String(corpo.bio ?? "").trim();
+
+        if (bio.length > 190) return { erro: "A bio pode ter no máximo 190 caracteres." };
+        if (/@(everyone|here)|<@/i.test(bio)) return { erro: "A bio não pode ter menções." };
+
+        corpoDiscord.bio = bio || null; // vazio volta à bio padrão
     }
 
     for (const tipo of ["avatar", "banner"]) {
@@ -118,10 +128,10 @@ async function salvar(guild, corpo) {
     return { ok: true };
 }
 
-// Volta nome, foto e banner ao padrão naquele servidor
+// Volta nome, foto, banner e bio ao padrão naquele servidor
 async function resetar(client, guildId) {
     try {
-        await client.rest.patch(Routes.guildMember(guildId, "@me"), { body: { nick: null, avatar: null, banner: null } });
+        await client.rest.patch(Routes.guildMember(guildId, "@me"), { body: { nick: null, avatar: null, banner: null, bio: null } });
     } catch { /* servidor saiu / sem permissão: segue e limpa o registro */ }
 
     await prepararTabela();
