@@ -67,6 +67,7 @@ const SECOES = [
             membroinfo: "Informações e perfil de um membro.",
             botinfo: "Informações sobre o bot.",
             info: "Informações sobre o bot (igual ao botinfo).",
+            apoiar: "Link para apoiar o bot (LivePix).",
             emojiinfo: "Detalhes de um emoji.",
             idcomando: "Mostra o ID de um Slash Command.",
             avatar: "Mostra o avatar de alguém em tamanho grande.",
