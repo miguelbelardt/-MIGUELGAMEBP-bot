@@ -338,9 +338,39 @@ async function secaoGeral(id, cfg, alvo) {
     salvar({ multiplicador_xp: Number(mult.value) }, () => { mult.value = anterior; multAtual = anterior; });
   });
 
+  // canal onde chegam os avisos do dono do bot (se vazio, o bot escolhe um)
+  const avisosCanal = el("select", { "aria-label": "Canal dos avisos do bot" },
+    el("option", { value: "" }, "Automático (canal de sistema ou o primeiro disponível)"),
+    ...cfg.canais.map(c => el("option", { value: c.id }, "#" + c.nome))
+  );
+  const linhaAvisos = el("div", { class: "opcao" },
+    el("div", { class: "txt" }, el("b", {}, "📢 Canal dos avisos do bot"), el("span", {}, "Onde o bot manda novidades e avisos importantes. Só 1 canal, sem marcar ninguém.")),
+    avisosCanal
+  );
+
+  chamar(`/api/guilds/${id}/avisos`).then(d => {
+    avisosCanal.value = d.canal || "";
+    let atual = avisosCanal.value;
+
+    avisosCanal.addEventListener("change", async () => {
+      const anterior = atual;
+      atual = avisosCanal.value;
+
+      try {
+        await chamar(`/api/guilds/${id}/avisos`, { method: "PUT", body: JSON.stringify({ canal: avisosCanal.value || null }) });
+        aviso("Salvo ✓");
+      } catch (e) {
+        avisosCanal.value = anterior;
+        atual = anterior;
+        aviso(e.message, true);
+      }
+    });
+  }).catch(() => linhaAvisos.remove());
+
   alvo.replaceChildren(
     el("p", { class: "legenda" }, "As mudanças são salvas na hora e valem só para este servidor."),
     ...linhas,
+    linhaAvisos,
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, "📣 Canal dos avisos de nível"), el("span", {}, "Onde o bot avisa quando alguém sobe de nível.")),
       canais),

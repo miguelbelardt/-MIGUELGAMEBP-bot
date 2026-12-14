@@ -340,3 +340,15 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .perfil-linha{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
 .perfil-avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid var(--borda);background:var(--fundo2);margin-top:-52px;margin-left:12px;flex:none}
 .perfil-campos{flex:1 1 240px;display:flex;flex-direction:column;gap:10px;min-width:0}
+
+/* ---- Apoiar o bot ---- */
+.apoio{text-align:center}
+.apoio .legenda{max-width:60ch;margin:0 auto 16px}
+.apoio .acoes{position:static;justify-content:center}
+.botao-apoio{background:linear-gradient(135deg,#eb459e,#8b7bff)}
+
+/* ---- Apoiar o bot ---- */
+.apoio{text-align:center}
+.apoio .legenda{max-width:60ch;margin:0 auto 16px}
+.apoio .acoes{position:static;justify-content:center}
+.botao-apoio{background:linear-gradient(135deg,#eb459e,#8b7bff)}

@@ -290,6 +290,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "apoiar",
+    "Link para apoiar o bot (LivePix).",
+    0
+   ],
+   [
     "info",
     "Informações sobre o bot (igual ao botinfo).",
     0
