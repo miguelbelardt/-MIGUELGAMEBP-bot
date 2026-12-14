@@ -2640,7 +2640,7 @@ async function secaoPremium(id, alvo) {
         el("b", {}, "Benefícios"),
         el("span", {}, `🪙 +${d.bonusMoedas}% de moedas no /trabalhar`),
         el("span", {}, "✨ Multiplicador de XP do servidor liberado (aba Geral)"),
-        el("span", {}, "🎨 Perfil do bot personalizado: nome, foto e banner só neste servidor")),
+        el("span", {}, "🎨 Perfil do bot personalizado: nome, foto, banner e bio só neste servidor")),
       el("p", { class: "legenda" }, `Duração: ${d.dias} dias · Seu saldo: ${fmt(d.saldo)} moedas`),
       el("div", { class: "acoes" }, botao),
       ...(d.ativo ? [perfilBot(id)] : [el("p", { class: "legenda" }, "🎨 Com o Premium ativo você personaliza o nome, a foto e o banner do bot neste servidor.")])
@@ -2695,6 +2695,8 @@ function perfilBot(id) {
     novo = {};
 
     const nome = el("input", { type: "text", maxlength: "32", value: p.nome || "", placeholder: p.padrao || "Nome do bot", "aria-label": "Nome do bot neste servidor" });
+    const bio = el("textarea", { rows: "3", maxlength: "190", placeholder: "Bio do bot neste servidor (até 190 caracteres)", "aria-label": "Bio do bot neste servidor" });
+    bio.value = p.bio || "";
     const prevAvatar = el("img", { class: "perfil-avatar", alt: "Foto do bot", ...(p.avatar ? { src: p.avatar } : {}) });
     const prevBanner = el("div", { class: "perfil-banner" });
     if (p.banner) prevBanner.style.backgroundImage = `url("${p.banner}")`;
@@ -2724,6 +2726,7 @@ function perfilBot(id) {
       const nomeNovo = nome.value.trim();
 
       if (nomeNovo !== (p.nome || "")) corpo.nome = nomeNovo;
+      if (bio.value.trim() !== (p.bio || "")) corpo.bio = bio.value.trim();
       if (novo.avatar) corpo.avatar = novo.avatar;
       if (novo.banner) corpo.banner = novo.banner;
 
@@ -2741,7 +2744,7 @@ function perfilBot(id) {
     });
 
     resetar.addEventListener("click", async () => {
-      if (!confirm("Voltar nome, foto e banner do bot ao padrão neste servidor?")) return;
+      if (!confirm("Voltar nome, foto, banner e bio do bot ao padrão neste servidor?")) return;
 
       try {
         desenhar(await chamar(base, { method: "DELETE" }));
@@ -2754,7 +2757,7 @@ function perfilBot(id) {
       el("span", { class: "legenda" }, "Muda só aqui. As imagens são ajustadas automaticamente (foto quadrada, banner 16:9; GIF animado não é suportado). O Discord limita trocas muito seguidas."),
       prevBanner,
       el("div", { class: "perfil-linha" }, prevAvatar, el("div", { class: "perfil-campos" },
-        campo("Nome", nome), campo("Foto", entradaAvatar), campo("Banner", entradaBanner))),
+        campo("Nome", nome), campo("Bio", bio), campo("Foto", entradaAvatar), campo("Banner", entradaBanner))),
       el("div", { class: "acoes" }, salvar, resetar)
     );
   }
