@@ -68,4 +68,4 @@ Os comandos de barra são registrados automaticamente quando o bot liga. As tabe
 
 Projeto pessoal de [@miguelbelardt](https://github.com/miguelbelardt). Sem licença definida: todos os direitos reservados.
 
--
+
