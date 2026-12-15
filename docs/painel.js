@@ -367,10 +367,31 @@ async function secaoGeral(id, cfg, alvo) {
     });
   }).catch(() => linhaAvisos.remove());
 
+  const redefinirCor = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🎨 Redefinir cor");
+
+  redefinirCor.addEventListener("click", async () => {
+    redefinirCor.disabled = true;
+
+    try {
+      await chamar(`/api/guilds/${id}/cargo-bot/redefinir`, { method: "POST" });
+      aviso("Cor do cargo do bot redefinida ✓");
+    } catch (e) {
+      aviso(e.message, true);
+    } finally {
+      redefinirCor.disabled = false;
+    }
+  });
+
+  const linhaCor = el("div", { class: "opcao" },
+    el("div", { class: "txt" }, el("b", {}, "🎨 Cor do cargo do bot"), el("span", {}, "O bot pinta o cargo dele de roxo só quando entra no servidor e nunca mais muda sozinho. Você pode trocar a cor nas configurações do Discord; este botão volta para o roxo padrão.")),
+    redefinirCor
+  );
+
   alvo.replaceChildren(
     el("p", { class: "legenda" }, "As mudanças são salvas na hora e valem só para este servidor."),
     ...linhas,
     linhaAvisos,
+    linhaCor,
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, "📣 Canal dos avisos de nível"), el("span", {}, "Onde o bot avisa quando alguém sobe de nível.")),
       canais),
@@ -2910,13 +2931,29 @@ async function telaDono() {
           } else sair.disabled = false;
         });
 
+        const entrar = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🔗 Convite");
+
+        entrar.addEventListener("click", async () => {
+          entrar.disabled = true;
+
+          try {
+            const r = await api("POST", `/servidores/${s.id}/convite`);
+
+            // link em vez de abrir sozinho (o celular bloqueia janela aberta depois de esperar)
+            entrar.replaceWith(el("a", { class: "botao botao-pequeno", href: r.url, target: "_blank", rel: "noopener" }, "Entrar ↗"));
+          } catch (e) {
+            aviso(e.message, true);
+            entrar.disabled = false;
+          }
+        });
+
         return el("div", { class: "opcao" },
           el("div", { class: "txt" },
             el("b", {}, (s.premiumAte ? "💎 " : "") + s.nome),
             el("span", {}, `${num(s.membros)} membros · ID ${s.id} · dono ${s.donoId}` +
               (s.premiumAte ? ` · Premium até ${data(s.premiumAte)}` : "") +
               (s.entrouEm ? ` · entrou em ${new Date(s.entrouEm).toLocaleDateString("pt-BR")}` : ""))),
-          sair);
+          el("div", { class: "botoes-linha" }, entrar, sair));
       }) : [el("p", { class: "legenda" }, "Nenhum servidor encontrado.")]));
     }
 
