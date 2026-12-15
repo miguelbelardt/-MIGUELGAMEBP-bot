@@ -111,6 +111,17 @@ function faixa(porcentagem) {
     };
 }
 
+// Quando o ship é com o próprio bot, as frases mudam (ovo de páscoa 💜)
+function fraseDoBot(porcentagem) {
+    if (porcentagem === 100) return "💜 ...Tá bom, eu aceito. Mas só porque você usou o meu comando!";
+    if (porcentagem >= 70) return "😳 Eu? Um bot? Fiquei sem graça... mas até que combina.";
+    if (porcentagem >= 50) return "🤖 Meu coração é feito de código, mas vou pensar no seu caso.";
+    if (porcentagem >= 30) return "📡 Namoro à distância? Eu moro na nuvem, sabe como é.";
+    if (porcentagem >= 10) return "🙈 Sou só um bot... melhor ficarmos na amizade.";
+
+    return "💔 Erro 404: coração não encontrado.";
+}
+
 // =====================================================
 // 🔤 NOMES
 // =====================================================
@@ -400,14 +411,17 @@ async function criarImagem(usuarioA, usuarioB, porcentagem) {
 function barra(porcentagem) {
     const cheios = Math.round(porcentagem / 10);
 
-    return "▰".repeat(cheios) + "▱".repeat(10 - cheios);
+    return "🟪".repeat(cheios) + "⬛".repeat(10 - cheios);
 }
 
-async function montarResposta(usuarioA, usuarioB) {
+async function montarResposta(usuarioA, usuarioB, botId) {
     const porcentagem =
         calcularPorcentagem(usuarioA.id, usuarioB.id);
 
-    const { hex, frase } = faixa(porcentagem);
+    const { hex, frase: fraseNormal } = faixa(porcentagem);
+
+    const comOBot = !!botId && (usuarioA.id === botId || usuarioB.id === botId);
+    const frase = comOBot ? fraseDoBot(porcentagem) : fraseNormal;
 
     const casal =
         nomeDoCasal(nomeDe(usuarioA), nomeDe(usuarioB));
@@ -417,13 +431,15 @@ async function montarResposta(usuarioA, usuarioB) {
             .setColor(hex)
             .setTitle("💘 SHIP")
             .setDescription(
-                `${usuarioA} ❤️ ${usuarioB}\n\n` +
+                `**${encurtar(nomeDe(usuarioA), 24)}** ❤️ **${encurtar(nomeDe(usuarioB), 24)}**\n\n` +
                 `**${porcentagem}%** ${barra(porcentagem)}\n\n` +
                 `${frase}\n\n` +
                 `💞 Nome do casal: **${casal}**`
             )
             .setFooter({
-                text: nomeBot()
+                text: comOBot
+                    ? `💜 ${nomeBot()} ficou sem jeito`
+                    : `Calculado por ${nomeBot()} 💘`
             });
 
     const resposta = { embeds: [embed] };
@@ -506,7 +522,7 @@ module.exports = {
             await interaction.deferReply();
 
             const resposta =
-                await montarResposta(usuarioA, usuarioB);
+                await montarResposta(usuarioA, usuarioB, interaction.client.user.id);
 
             await interaction.editReply(resposta);
 
@@ -550,7 +566,7 @@ module.exports = {
                     : mencionados[0];
 
             const resposta =
-                await montarResposta(usuarioA, usuarioB);
+                await montarResposta(usuarioA, usuarioB, message.client.user.id);
 
             await message.reply(resposta);
 
