@@ -106,7 +106,10 @@ const TEMPO_AGRUPAMENTO = 1000;
 const TEMPO_STATUS_INICIANDO = 15 * 1000;
 
 // A cada quantos ms o status normal alterna entre servidores/comandos.
-const INTERVALO_STATUS = 5 * 1000;
+const INTERVALO_STATUS = 10 * 60 * 1000;
+
+// Texto do status personalizado (aparece sem "Jogando").
+const TEXTO_STATUS = "❓ Use 'help ou /help para ver os comandos!";
 
 // Status enviado JÁ NO LOGIN (opção `presence` do Client).
 // Sem isso o bot aparece Online e sem atividade até o "ready", que
@@ -2531,6 +2534,9 @@ client.once(
         // Perfil Premium: volta ao padrão quando o Premium do servidor acaba
         require("./painelPerfilServidor.js").iniciar(client);
 
+        // Cor do cargo do bot: pinta de roxo só quando entra em um servidor novo
+        require("./corCargoBot.js").iniciar(client);
+
         // =================================================
         // 🎉 SISTEMA AUTOMÁTICO DOS SORTEIOS
         // =================================================
@@ -2594,33 +2600,8 @@ client.once(
 
                 try {
 
-                    let texto;
-
-                    if (
-                        passoStatus === 0
-                    ) {
-
-                        const servidores =
-                            client.guilds.cache.size;
-
-                        texto =
-                            `🌐 Estou em ${servidores} servidores`;
-
-                    } else if (
-                        passoStatus === 1
-                    ) {
-
-                        texto =
-                            "❓ Use 'help ou /help";
-
-                    } else {
-
-                        const comandos =
-                            client.commands.size;
-
-                        texto =
-                            `📋 Tenho ${comandos} comandos disponíveis!`;
-                    }
+                    // Status fixo (sem alternar), como status personalizado
+                    const texto = TEXTO_STATUS;
 
                     const atualizou =
                         await definirPresenca({
@@ -2629,10 +2610,13 @@ client.once(
                             activities: [
                                 {
                                     name:
+                                        "Status",
+
+                                    state:
                                         texto,
 
                                     type:
-                                        ActivityType.Playing
+                                        ActivityType.Custom
                                 }
                             ]
                         });

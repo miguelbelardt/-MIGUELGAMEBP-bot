@@ -42,6 +42,7 @@ const painelDono = require("./painelDono.js");
 const { getPremiumServidor } = require("./database/premiumServidor.js");
 const painelPerfilServidor = require("./painelPerfilServidor.js");
 const avisosServidor = require("./avisosServidor.js");
+const corCargoBot = require("./corCargoBot.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -909,6 +910,22 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, await painelAutorole.ler(guild));
+        }
+
+        const cb = caminho.match(/^\/api\/guilds\/(\d+)\/cargo-bot\/redefinir$/);
+
+        if (cb) {
+            if (req.method !== "POST") return json(res, 405, { erro: "Método não permitido." });
+
+            const guild = await guildAutorizada(req, res, cb[1]);
+
+            if (!guild) return;
+
+            const r = await corCargoBot.aplicar(guild);
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, { ok: true });
         }
 
         const av = caminho.match(/^\/api\/guilds\/(\d+)\/avisos$/);

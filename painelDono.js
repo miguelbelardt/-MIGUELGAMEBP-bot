@@ -12,6 +12,8 @@ const { darPremiumServidor, removerPremiumServidor } = require("./database/premi
 
 const ID_VALIDO = /^\d{15,25}$/;
 
+const { PermissionFlagsBits } = require("discord.js");
+
 const ok = dados => ({ status: 200, dados });
 const erro = (mensagem, status = 400) => ({ status, dados: { erro: mensagem } });
 
@@ -93,6 +95,32 @@ async function servidores(client) {
                 premiumAte: (premium.get(g.id) || 0) > agora ? premium.get(g.id) : null
             }))
     };
+}
+
+// Convite de uso único (10 min) para o dono entrar no servidor
+async function criarConvite(client, id) {
+    if (!ID_VALIDO.test(String(id))) return erro("ID inválido.");
+
+    const guild = client.guilds.cache.get(String(id));
+
+    if (!guild) return erro("O bot não está nesse servidor.", 404);
+
+    const eu = guild.members.me;
+    const pode = c => c?.isTextBased?.() && !c.isThread?.() && c.permissionsFor(eu)?.has(PermissionFlagsBits.CreateInstantInvite);
+
+    const canal = pode(guild.systemChannel)
+        ? guild.systemChannel
+        : [...guild.channels.cache.values()].filter(c => c.type === 0).sort((x, y) => x.rawPosition - y.rawPosition).find(pode);
+
+    if (!canal) return erro("O bot não tem permissão de criar convite em nenhum canal desse servidor.");
+
+    try {
+        const convite = await canal.createInvite({ maxAge: 600, maxUses: 1, unique: true, reason: "Convite do dono do bot (área do dono)" });
+
+        return ok({ url: convite.url });
+    } catch (e) {
+        return erro("Não consegui criar o convite: " + String(e?.message || e).slice(0, 120));
+    }
 }
 
 async function sairDoServidor(client, id) {
@@ -391,7 +419,8 @@ async function rota({ metodo, partes, query, corpo, client }) {
 
     if (recurso === "servidores") {
         if (metodo === "GET" && !a) return ok(await servidores(client));
-        if (metodo === "DELETE" && a) return sairDoServidor(client, a);
+        if (metodo === "DELETE" && a && !b) return sairDoServidor(client, a);
+        if (metodo === "POST" && a && b === "convite") return criarConvite(client, a);
     }
 
     if (recurso === "premium") {
