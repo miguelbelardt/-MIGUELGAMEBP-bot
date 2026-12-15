@@ -20,7 +20,7 @@ async function aplicar(guild) {
     if (cargo.color === COR_PADRAO) return { ok: true };
 
     try {
-        await cargo.setColor(COR_PADRAO, "Cor padrão do cargo do bot");
+        await cargo.edit({ colors: { primaryColor: COR_PADRAO }, reason: "Cor padrão do cargo do bot" });
     } catch (e) {
         const motivo = String(e?.rawError?.message || e?.message || "").slice(0, 120);
 
