@@ -2860,6 +2860,15 @@ client.on(
                         return;
                     }
 
+                    if (!require("./comandosServidor.js").podeUsar(personalizado, message.member)) {
+                        await message.reply({
+                            content: "🚫 Você não tem permissão para usar este comando.",
+                            allowedMentions: { parse: [], repliedUser: false }
+                        });
+
+                        return;
+                    }
+
                     monitor.registrarUso(`servidor:${personalizado.nome}`);
 
                     await message.reply(

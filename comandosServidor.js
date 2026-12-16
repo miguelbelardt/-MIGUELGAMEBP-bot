@@ -4,12 +4,26 @@
 // Cada servidor cria os próprios comandos no site (nome + resposta).
 // Funcionam pelo prefixo e aparecem numa categoria do /help.
 
-const { EmbedBuilder } = require("discord.js");
+const { EmbedBuilder, PermissionFlagsBits } = require("discord.js");
 const { mysqlPool } = require("./database/database.js");
 
 const LIMITE = 25;
 const CACHE_MS = 60 * 1000;
 const NOME_VALIDO = /^[a-z0-9_-]{1,32}$/;
+const ID_CARGO = /^\d{15,25}$/;
+const MAX_CARGOS = 25;
+
+// "Staff" = quem tem alguma permissão de moderação no servidor
+const PERMISSOES_STAFF = [
+    PermissionFlagsBits.Administrator,
+    PermissionFlagsBits.ManageGuild,
+    PermissionFlagsBits.ManageRoles,
+    PermissionFlagsBits.ManageChannels,
+    PermissionFlagsBits.ManageMessages,
+    PermissionFlagsBits.KickMembers,
+    PermissionFlagsBits.BanMembers,
+    PermissionFlagsBits.ModerateMembers
+];
 
 const cache = new Map(); // guildId -> { lista, ate }
 let tabelaPronta = null;
@@ -25,13 +39,44 @@ function prepararTabela() {
                 resposta TEXT NOT NULL,
                 embed TINYINT(1) NOT NULL DEFAULT 0,
                 cor VARCHAR(7) NOT NULL DEFAULT '#5865F2',
+                so_staff TINYINT(1) NOT NULL DEFAULT 0,
+                cargos_permitidos TEXT NULL,
+                cargos_bloqueados TEXT NULL,
                 criado_em BIGINT NOT NULL,
                 UNIQUE KEY uq_cmd_servidor (guild_id, nome)
             )
-        `).catch(e => { tabelaPronta = null; throw e; });
+        `).then(async () => {
+            // tabelas criadas antes das permissões ganham as colunas novas
+            try {
+                await mysqlPool.query(`
+                    ALTER TABLE comandos_servidor
+                        ADD COLUMN so_staff TINYINT(1) NOT NULL DEFAULT 0,
+                        ADD COLUMN cargos_permitidos TEXT NULL,
+                        ADD COLUMN cargos_bloqueados TEXT NULL
+                `);
+            } catch (e) {
+                if (e?.errno !== 1060 && e?.code !== "ER_DUP_FIELDNAME") throw e;
+            }
+        }).catch(e => { tabelaPronta = null; throw e; });
     }
 
     return tabelaPronta;
+}
+
+function lerIds(texto) {
+    try {
+        const v = JSON.parse(texto || "[]");
+
+        return Array.isArray(v) ? v.filter(x => ID_CARGO.test(String(x))).map(String) : [];
+    } catch {
+        return [];
+    }
+}
+
+function limparIds(valor) {
+    if (!Array.isArray(valor)) return [];
+
+    return [...new Set(valor.map(String).filter(x => ID_CARGO.test(x)))].slice(0, MAX_CARGOS);
 }
 
 async function listar(guildId) {
@@ -42,11 +87,21 @@ async function listar(guildId) {
     await prepararTabela();
 
     const [linhas] = await mysqlPool.query(
-        "SELECT id, nome, descricao, resposta, embed, cor FROM comandos_servidor WHERE guild_id = ? ORDER BY nome ASC",
+        "SELECT id, nome, descricao, resposta, embed, cor, so_staff, cargos_permitidos, cargos_bloqueados FROM comandos_servidor WHERE guild_id = ? ORDER BY nome ASC",
         [guildId]
     );
 
-    const lista = linhas.map(l => ({ ...l, embed: !!l.embed }));
+    const lista = linhas.map(l => ({
+        id: l.id,
+        nome: l.nome,
+        descricao: l.descricao,
+        resposta: l.resposta,
+        embed: !!l.embed,
+        cor: l.cor,
+        soStaff: !!l.so_staff,
+        cargosPermitidos: lerIds(l.cargos_permitidos),
+        cargosBloqueados: lerIds(l.cargos_bloqueados)
+    }));
 
     cache.set(guildId, { lista, ate: Date.now() + CACHE_MS });
 
@@ -69,7 +124,11 @@ function validar(corpo, reservados) {
     if (!resposta) return { erro: "Escreva a resposta do comando." };
     if (resposta.length > 1800) return { erro: "A resposta pode ter no máximo 1800 caracteres." };
 
-    return { dados: { nome, descricao, resposta, embed, cor } };
+    const soStaff = corpo?.soStaff === true;
+    const cargosPermitidos = limparIds(corpo?.cargosPermitidos);
+    const cargosBloqueados = limparIds(corpo?.cargosBloqueados).filter(id => !cargosPermitidos.includes(id));
+
+    return { dados: { nome, descricao, resposta, embed, cor, soStaff, cargosPermitidos, cargosBloqueados } };
 }
 
 async function criar(guildId, corpo, reservados) {
@@ -85,8 +144,8 @@ async function criar(guildId, corpo, reservados) {
     const d = v.dados;
 
     await mysqlPool.query(
-        "INSERT INTO comandos_servidor (guild_id, nome, descricao, resposta, embed, cor, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [guildId, d.nome, d.descricao, d.resposta, d.embed ? 1 : 0, d.cor, Date.now()]
+        "INSERT INTO comandos_servidor (guild_id, nome, descricao, resposta, embed, cor, so_staff, cargos_permitidos, cargos_bloqueados, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [guildId, d.nome, d.descricao, d.resposta, d.embed ? 1 : 0, d.cor, d.soStaff ? 1 : 0, JSON.stringify(d.cargosPermitidos), JSON.stringify(d.cargosBloqueados), Date.now()]
     );
 
     cache.delete(guildId);
@@ -108,8 +167,8 @@ async function editar(guildId, id, corpo, reservados) {
     const d = v.dados;
 
     await mysqlPool.query(
-        "UPDATE comandos_servidor SET nome = ?, descricao = ?, resposta = ?, embed = ?, cor = ? WHERE id = ? AND guild_id = ?",
-        [d.nome, d.descricao, d.resposta, d.embed ? 1 : 0, d.cor, atual.id, guildId]
+        "UPDATE comandos_servidor SET nome = ?, descricao = ?, resposta = ?, embed = ?, cor = ?, so_staff = ?, cargos_permitidos = ?, cargos_bloqueados = ? WHERE id = ? AND guild_id = ?",
+        [d.nome, d.descricao, d.resposta, d.embed ? 1 : 0, d.cor, d.soStaff ? 1 : 0, JSON.stringify(d.cargosPermitidos), JSON.stringify(d.cargosBloqueados), atual.id, guildId]
     );
 
     cache.delete(guildId);
@@ -128,6 +187,28 @@ async function remover(guildId, id) {
     cache.delete(guildId);
 
     return { ok: true };
+}
+
+// Quem pode usar o comando?
+//  1. dono e Administrador sempre podem;
+//  2. cargo bloqueado nunca pode;
+//  3. sem restrição = todo mundo;
+//  4. com "só staff" e/ou cargos permitidos: precisa ser staff (se marcado)
+//     ou ter algum dos cargos permitidos.
+function podeUsar(comando, membro) {
+    if (!membro) return !comando.soStaff && !comando.cargosPermitidos.length;
+
+    if (membro.guild?.ownerId === membro.id || membro.permissions?.has(PermissionFlagsBits.Administrator)) return true;
+
+    const temCargo = lista => lista.some(id => membro.roles?.cache?.has(id));
+
+    if (temCargo(comando.cargosBloqueados)) return false;
+
+    if (!comando.soStaff && !comando.cargosPermitidos.length) return true;
+
+    if (comando.soStaff && PERMISSOES_STAFF.some(p => membro.permissions?.has(p))) return true;
+
+    return temCargo(comando.cargosPermitidos);
 }
 
 // {user} {username} {server} {members} {channel}
@@ -152,4 +233,4 @@ function montarResposta(comando, message) {
     return { ...base, content: texto };
 }
 
-module.exports = { LIMITE, listar, achar, criar, editar, remover, montarResposta, preencher };
+module.exports = { LIMITE, podeUsar, listar, achar, criar, editar, remover, montarResposta, preencher };

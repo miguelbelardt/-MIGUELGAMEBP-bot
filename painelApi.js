@@ -24,6 +24,7 @@ const crypto = require("crypto");
 const { PermissionFlagsBits, ChannelType } = require("discord.js");
 
 const configServidor = require("./configServidor.js");
+const diamantes = require("./diamantes.js");
 const painelDaily = require("./painelDaily.js");
 const painelMensagens = require("./painelMensagens.js");
 const painelTickets = require("./painelTickets.js");
@@ -566,7 +567,23 @@ function tratar(req, res) {
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
 
-            return json(res, 200, await painelDaily.status(s.id));
+            return json(res, 200, { ...(await painelDaily.status(s.id)), aniversario: await diamantes.status(client, s.id) });
+        }
+
+        if (caminho === "/api/daily/aniversario" && req.method === "POST") {
+            const s = usuarioDaRequisicao(req);
+
+            if (!s) return json(res, 401, { erro: "Faça login de novo." });
+
+            if (require("./banbot.js")._banidos.has(s.id)) {
+                return json(res, 403, { erro: "Você está proibido de usar o bot." });
+            }
+
+            const r = await diamantes.resgatar(client, s.id);
+
+            if (r.erro) return json(res, 409, r);
+
+            return json(res, 200, { quantia: r.quantia, aniversario: await diamantes.status(client, s.id) });
         }
 
         if (caminho === "/api/daily/top" && req.method === "GET") {
@@ -864,6 +881,10 @@ function tratar(req, res) {
 
             return json(res, 200, {
                 comandos: await comandosServidor.listar(guild.id),
+                cargos: [...guild.roles.cache.values()]
+                    .filter(c => c.id !== guild.id && !c.managed)
+                    .sort((a, b) => b.position - a.position)
+                    .map(c => ({ id: c.id, nome: c.name })),
                 limite: comandosServidor.LIMITE,
                 prefixo: await prefixoServidor.efetivo(guild.id)
             });
