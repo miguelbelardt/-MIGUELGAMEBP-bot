@@ -429,6 +429,20 @@ async function rota({ metodo, partes, query, corpo, client }) {
         if (metodo === "DELETE" && a && b) return premiumRemover(client, a, b);
     }
 
+    if (recurso === "transmissao") {
+        const st = require("./statusTransmissao.js");
+
+        if (metodo === "GET") return ok({ atual: await st.atual() });
+
+        if (metodo === "PUT") {
+            const r = await st.definir(corpo || {});
+
+            return r.erro ? erro(r.erro) : ok({ atual: r.atual });
+        }
+
+        if (metodo === "DELETE") { await st.remover(); return ok({ atual: null }); }
+    }
+
     if (recurso === "erros") {
         if (metodo === "GET") return ok({ erros: monitor.listarErros() });
         if (metodo === "DELETE") { monitor.limparErros(); return ok({ erros: [] }); }

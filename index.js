@@ -108,6 +108,8 @@ const TEMPO_STATUS_INICIANDO = 15 * 1000;
 // A cada quantos ms o status normal alterna entre servidores/comandos.
 const INTERVALO_STATUS = 10 * 60 * 1000;
 
+const statusTransmissao = require("./statusTransmissao.js");
+
 // Texto do status personalizado (aparece sem "Jogando").
 const TEXTO_STATUS = "❓ Use 'help ou /help para ver os comandos!";
 
@@ -2595,29 +2597,48 @@ client.once(
 
         let passoStatus = 0;
 
+        let ultimaChave = null;
+        let ultimoEnvio = 0;
+
         const atualizarStatus =
             async () => {
 
                 try {
 
-                    // Status fixo (sem alternar), como status personalizado
+                    // Transmissão (configurada no site) tem prioridade até vencer
+                    const transmissao =
+                        await statusTransmissao.atual().catch(() => null);
+
                     const texto = TEXTO_STATUS;
+
+                    const chave = transmissao
+                        ? `s|${transmissao.nome}|${transmissao.url}`
+                        : "c";
+
+                    // Só reenvia se mudou ou passou o intervalo normal
+                    if (
+                        chave === ultimaChave &&
+                        Date.now() - ultimoEnvio < INTERVALO_STATUS
+                    ) {
+                        return;
+                    }
 
                     const atualizou =
                         await definirPresenca({
                             status: "online",
 
                             activities: [
-                                {
-                                    name:
-                                        "Status",
-
-                                    state:
-                                        texto,
-
-                                    type:
-                                        ActivityType.Custom
-                                }
+                                transmissao
+                                    ? {
+                                        name: transmissao.nome,
+                                        url: transmissao.url,
+                                        type: ActivityType.Streaming
+                                    }
+                                    : {
+                                        name: "Status",
+                                        state: texto,
+                                        type: ActivityType.Custom
+                                    }
                             ]
                         });
 
@@ -2625,8 +2646,13 @@ client.once(
                         return;
                     }
 
+                    ultimaChave = chave;
+                    ultimoEnvio = Date.now();
+
                     console.log(
-                        `🟢 Status sincronizado: Online — ${texto}`
+                        transmissao
+                            ? `🔴 Status sincronizado: Transmitindo — ${transmissao.nome}`
+                            : `🟢 Status sincronizado: Online — ${texto}`
                     );
 
                     passoStatus =
@@ -2640,6 +2666,9 @@ client.once(
                     );
                 }
             };
+
+        // Quando o dono muda a transmissão no site, aplica na hora
+        statusTransmissao.aoMudar(atualizarStatus);
 
         // Limpa qualquer intervalo antigo antes de criar outro
         if (
@@ -2661,7 +2690,7 @@ client.once(
         intervaloStatus =
             setInterval(
                 atualizarStatus,
-                INTERVALO_STATUS
+                60 * 1000
             );
 
         statusNormalAtivo =
