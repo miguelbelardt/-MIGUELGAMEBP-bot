@@ -3054,7 +3054,7 @@ function perfilBot(id) {
 async function telaDono() {
   const ABAS = [
     ["monitor", "📊 Monitor"], ["servidores", "🏰 Servidores"], ["premium", "💎 Premium"], ["erros", "❌ Erros"],
-    ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"]
+    ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"], ["transmissao", "🔴 Transmissão"]
   ];
 
   let aba = "monitor";
@@ -3470,7 +3470,37 @@ async function telaDono() {
     if (d.aviso.andamento) acompanhar();
   }
 
-  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos };
+  // ----- Status "Transmitindo" -----
+  async function abaTransmissao() {
+    const { atual } = await api("GET", "/transmissao");
+    const nome = el("input", { type: "text", maxlength: "128", placeholder: "Ex.: DESCOBRIRAM O MEU SERVIDOR DE MINECRAFT", "aria-label": "Nome" });
+    const url = el("input", { type: "url", placeholder: "https://www.youtube.com/watch?v=… ou https://twitch.tv/canal", "aria-label": "Link" });
+    const dias = el("input", { type: "number", min: "1", max: "365", value: "7", "aria-label": "Dias" });
+    const salvar = el("button", { class: "botao", type: "button" }, "🔴 Ativar transmissão");
+    const tirar = el("button", { class: "botao botao-claro", type: "button" }, "⏹️ Desativar agora");
+
+    salvar.addEventListener("click", async () => {
+      salvar.disabled = true;
+
+      if (await tentar(() => api("PUT", "/transmissao", { nome: nome.value, url: url.value, dias: Number(dias.value) }), "Transmissão ativada ✓")) abaTransmissao();
+
+      salvar.disabled = false;
+    });
+
+    tirar.addEventListener("click", async () => {
+      if (await tentar(() => api("DELETE", "/transmissao"), "Transmissão desativada ✓")) abaTransmissao();
+    });
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "O bot aparece como \"Transmitindo …\" (com botão Assistir) pelo número de dias escolhido e depois volta sozinho ao status normal. Só links do YouTube e da Twitch funcionam. A mudança aparece em segundos."),
+      atual
+        ? el("div", { class: "aviso" }, `🔴 Ativa: "${atual.nome}" até ${data(atual.expiraEm)}`)
+        : el("div", { class: "legenda" }, "Nenhuma transmissão ativa (status normal)."),
+      campo("Nome", nome), campo("Link do vídeo/canal", url), campo("Dias no ar", dias),
+      el("div", { class: "acoes" }, salvar, ...(atual ? [tirar] : [])));
+  }
+
+  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao };
 
   async function abrir(nova) {
     aba = nova;
