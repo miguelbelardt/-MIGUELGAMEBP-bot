@@ -87,6 +87,7 @@ const SECOES = [
             atm: "Mostra seu saldo de moedas.",
             pay: "Envia moedas para outro usuário.",
             "moedas-ranking": "Ranking de quem tem mais moedas.",
+            diamantes: "Seus diamantes 💎 (aniversário do bot) e troca por moedas.",
             premium: "Compra ou renova o premium.",
             "premium-servidor": "Premium do servidor: +20% moedas e multiplicador de XP.",
             xp: "Mostra o XP de um usuário.",
