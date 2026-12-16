@@ -2798,13 +2798,35 @@ async function secaoComandos(id, alvo) {
     embed.checked = !!editando?.embed;
     const cor = el("input", { type: "color", value: editando?.cor || "#5865F2" });
 
+    // quem pode usar
+    const soStaff = el("input", { type: "checkbox" });
+    soStaff.checked = !!editando?.soStaff;
+
+    function listaDeCargos(titulo, marcados) {
+      const caixas = d.cargos.map(c => {
+        const i = el("input", { type: "checkbox", value: c.id });
+        i.checked = marcados.includes(c.id);
+
+        return el("label", { class: "legenda", style: "display:block" }, i, " " + c.nome);
+      });
+
+      return { caixas, bloco: el("details", {}, el("summary", {}, titulo), ...(caixas.length ? caixas : [el("p", { class: "legenda" }, "Este servidor não tem cargos.")])) };
+    }
+
+    const permitidos = listaDeCargos("✅ Cargos que podem usar (opcional)", editando?.cargosPermitidos || []);
+    const bloqueados = listaDeCargos("🚫 Cargos que NÃO podem usar (opcional)", editando?.cargosBloqueados || []);
+    const marcados = lista => lista.caixas.map(l => l.querySelector("input")).filter(i => i.checked).map(i => i.value);
+
     const salvar = el("button", { class: "botao", type: "button" }, editando ? "💾 Salvar alterações" : "➕ Criar comando");
 
     salvar.addEventListener("click", async () => {
       salvar.disabled = true;
 
       try {
-        const corpo = { nome: nome.value, descricao: descricao.value, resposta: resposta.value, embed: embed.checked, cor: cor.value };
+        const corpo = {
+          nome: nome.value, descricao: descricao.value, resposta: resposta.value, embed: embed.checked, cor: cor.value,
+          soStaff: soStaff.checked, cargosPermitidos: marcados(permitidos), cargosBloqueados: marcados(bloqueados)
+        };
 
         d = await chamar(editando ? `${base}/${editando.id}` : base, { method: editando ? "PUT" : "POST", body: JSON.stringify(corpo) });
         aviso(editando ? "Comando salvo ✓" : "Comando criado ✓");
@@ -2840,7 +2862,7 @@ async function secaoComandos(id, alvo) {
       });
 
       return el("div", { class: "opcao" },
-        el("div", { class: "txt" }, el("b", {}, d.prefixo + c.nome + (c.embed ? "  · embed" : "")), el("span", {}, c.resposta.length > 90 ? c.resposta.slice(0, 90) + "…" : c.resposta)),
+        el("div", { class: "txt" }, el("b", {}, d.prefixo + c.nome + (c.embed ? "  · embed" : "") + (c.soStaff ? "  · 🔒 staff" : "") + (c.cargosPermitidos.length || c.cargosBloqueados.length ? "  · 🎭 cargos" : "")), el("span", {}, c.resposta.length > 90 ? c.resposta.slice(0, 90) + "…" : c.resposta)),
         el("div", { class: "botoes-linha" }, editar, apagar));
     });
 
@@ -2853,6 +2875,11 @@ async function secaoComandos(id, alvo) {
         campo("Descrição", descricao, "Texto curto que aparece no /help."),
         campo("Resposta", resposta, "Variáveis: {user} (marca quem usou, sem notificar), {username}, {server}, {members}, {channel}."),
         el("label", { class: "legenda" }, embed, " Enviar a resposta dentro de um embed (caixa colorida) ", cor),
+        el("b", {}, "🔒 Quem pode usar"),
+        el("label", { class: "legenda" }, soStaff, " Só staff do servidor (quem tem permissão de moderar: Gerenciar Servidor/Cargos/Canais/Mensagens, Expulsar, Banir ou Silenciar)"),
+        permitidos.bloco,
+        bloqueados.bloco,
+        el("p", { class: "legenda" }, "Sem nada marcado, todo mundo usa. Cargo bloqueado nunca usa. O dono e quem tem Administrador sempre podem usar. Com \"só staff\" e/ou cargos permitidos, só esses usam."),
         el("div", { class: "acoes" }, salvar, cancelar))
     );
   }

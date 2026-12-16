@@ -144,6 +144,44 @@ async function resgatarDaily(botao, caixaResultado) {
   montarDaily();
 }
 
+function blocoAniversario(a) {
+  if (!a) return el("span");
+
+  const filhos = [
+    el("div", { class: "aniv-titulo" }, el("b", {}, "🎂 Aniversário do bot"), el("span", {}, `${numero(a.diamantes)} 💎`))
+  ];
+
+  if (a.hoje && !a.jaPegou) {
+    const b = el("button", { class: "botao botao-aniv", type: "button" }, `💎 Pegar até ${a.maximo} diamantes`);
+
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+
+      try {
+        const r = await chamar("/api/daily/aniversario", { method: "POST" });
+
+        aviso(`Você ganhou ${r.quantia} 💎 🎉`);
+        montarDaily();
+      } catch (e) {
+        b.disabled = false;
+        aviso(e.message, true);
+      }
+    });
+
+    filhos.push(el("p", {}, "Hoje é o aniversário do bot! Você pode pegar diamantes uma vez por ano."), b);
+  } else if (a.hoje) {
+    filhos.push(el("p", {}, `Você já pegou seus ${a.quantia} 💎 deste ano. Volte no próximo aniversário!`));
+  } else if (a.proximoEm) {
+    filhos.push(el("p", {}, `Uma vez por ano, no aniversário do bot (${a.data}), você pode pegar até ${a.maximo} 💎. Próximo: ${new Date(a.proximoEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}.`));
+  } else {
+    filhos.push(el("p", {}, "Uma vez por ano, no aniversário do bot, você pode pegar diamantes."));
+  }
+
+  filhos.push(el("small", {}, `Troque no Discord com /diamantes: 1 💎 = ${numero(a.taxa)} moedas.`));
+
+  return el("div", { class: "cartao-aniv" + (a.hoje && !a.jaPegou ? " pronto" : "") }, ...filhos);
+}
+
 async function montarDaily() {
   const alvo = document.getElementById("daily");
 
@@ -245,6 +283,7 @@ async function montarDaily() {
   const sequenciaTexto = d.nuncaPegou ? "—" : d.sequenciaPerdida ? "Perdida" : `${d.sequencia} dia${d.sequencia === 1 ? "" : "s"}`;
 
   alvo.replaceChildren(
+    blocoAniversario(d.aniversario),
     el("div", { class: "cartao-daily" + (d.disponivel ? " pronto" : "") },
       el("div", { class: "anel" }, anel,
         el("div", { class: "anel-centro" }, el("span", { class: "presente", "aria-hidden": "true" }, d.disponivel ? "🎁" : "✅"), tempo)),

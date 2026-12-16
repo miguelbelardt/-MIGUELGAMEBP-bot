@@ -41,6 +41,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "diamantes",
+    "Veja seus diamantes 💎 do aniversário do bot e troque por moedas.",
+    0
+   ],
+   [
     "premium",
     "Compre dias de premium com moedas.",
     0

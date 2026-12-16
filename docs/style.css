@@ -352,3 +352,11 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .apoio .legenda{max-width:60ch;margin:0 auto 16px}
 .apoio .acoes{position:static;justify-content:center}
 .botao-apoio{background:linear-gradient(135deg,#eb459e,#8b7bff)}
+
+/* aniversário do bot (diamantes) */
+.cartao-aniv{margin:0 0 16px;padding:16px 18px;border-radius:16px;border:1px solid rgba(91,200,255,.35);background:linear-gradient(135deg,rgba(91,200,255,.12),rgba(139,123,255,.12));display:grid;gap:8px}
+.cartao-aniv.pronto{box-shadow:0 0 0 2px rgba(91,200,255,.5),0 8px 30px rgba(91,200,255,.2)}
+.cartao-aniv .aniv-titulo{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cartao-aniv p{margin:0}
+.cartao-aniv small{opacity:.75}
+.botao-aniv{justify-self:start}
