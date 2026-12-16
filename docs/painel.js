@@ -175,6 +175,7 @@ const SECOES = [
   { chave: "embeds", emoji: "🧩", nome: "Embeds" },
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
+  { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
   { chave: "autorole", emoji: "🤖", nome: "Autorole" },
   { chave: "premium", emoji: "💎", nome: "Premium" }
@@ -266,7 +267,15 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "criarcall") await secaoCriarCall(id, conteudo);
       else if (chave === "embeds") await secaoEmbeds(id, conteudo);
       else if (chave === "youtube") await secaoYouTube(id, conteudo);
-      else if (chave === "registro") await secaoRegistro(id, conteudo);
+      else if (chave === "registro") {
+        const topo = el("div", {});
+        const lista = el("div", {});
+
+        conteudo.replaceChildren(topo, lista);
+        await secaoRegistro(id, topo);
+        lista.append(blocoRegistrados(id));
+      }
+      else if (chave === "comandos") await secaoComandos(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
       else if (chave === "autorole") await secaoAutorole(id, conteudo);
       else await secaoPremium(id, conteudo);
@@ -387,10 +396,44 @@ async function secaoGeral(id, cfg, alvo) {
     redefinirCor
   );
 
+  // prefixo do servidor (Premium)
+  const prefixoCampo = el("input", { type: "text", maxlength: "3", placeholder: "'", "aria-label": "Prefixo do servidor", style: "width:5em;text-align:center" });
+  const prefixoSalvar = el("button", { class: "botao botao-pequeno", type: "button" }, "Salvar");
+  const prefixoTexto = el("span", {}, "Carregando…");
+  const linhaPrefixo = el("div", { class: "opcao" },
+    el("div", { class: "txt" }, el("b", {}, "⌨️ Prefixo do servidor 💎"), prefixoTexto),
+    el("div", { class: "botoes-linha" }, prefixoCampo, prefixoSalvar)
+  );
+
+  function desenharPrefixo(p) {
+    prefixoCampo.value = p.salvo || "";
+    prefixoCampo.placeholder = p.padrao;
+    prefixoCampo.disabled = !p.premium;
+    prefixoSalvar.disabled = !p.premium;
+    prefixoTexto.textContent = p.premium
+      ? `Prefixo atual: ${p.efetivo}  (1 a 3 caracteres; deixe vazio para voltar ao ${p.padrao}). Os comandos com prefixo passam a usar este.`
+      : `Só para servidores com Premium (aba 💎 Premium). Hoje vale o prefixo padrão ${p.padrao}.`;
+  }
+
+  chamar(`/api/guilds/${id}/prefixo`).then(desenharPrefixo).catch(() => linhaPrefixo.remove());
+
+  prefixoSalvar.addEventListener("click", async () => {
+    prefixoSalvar.disabled = true;
+
+    try {
+      desenharPrefixo(await chamar(`/api/guilds/${id}/prefixo`, { method: "PUT", body: JSON.stringify({ prefixo: prefixoCampo.value.trim() }) }));
+      aviso("Prefixo salvo ✓");
+    } catch (e) {
+      aviso(e.message, true);
+      prefixoSalvar.disabled = false;
+    }
+  });
+
   alvo.replaceChildren(
     el("p", { class: "legenda" }, "As mudanças são salvas na hora e valem só para este servidor."),
     ...linhas,
     linhaAvisos,
+    linhaPrefixo,
     linhaCor,
     el("div", { class: "opcao" },
       el("div", { class: "txt" }, el("b", {}, "📣 Canal dos avisos de nível"), el("span", {}, "Onde o bot avisa quando alguém sobe de nível.")),
@@ -2655,6 +2698,167 @@ async function secaoAutorole(id, alvo) {
   );
 }
 
+
+// ---------- Registro: pessoas registradas ----------
+function blocoRegistrados(id) {
+  const base = `/api/guilds/${id}/registro/registrados`;
+  let pagina = 1;
+  let busca = "";
+
+  const caixa = el("div", { class: "cartao-embed bloco" });
+  const lista = el("div", {});
+  const total = el("b", {}, "👥 Pessoas registradas");
+  const campoBusca = el("input", { type: "search", placeholder: "Buscar pelo ID da pessoa…", "aria-label": "Buscar pelo ID" });
+  const tirarCargo = el("input", { type: "checkbox", checked: "" });
+  tirarCargo.checked = true;
+  const nav = el("div", { class: "botoes-linha" });
+
+  async function carregar() {
+    lista.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
+
+    try {
+      const d = await chamar(`${base}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`);
+      pagina = d.pagina;
+      total.textContent = `👥 Pessoas registradas (${Number(d.total).toLocaleString("pt-BR")})`;
+
+      lista.replaceChildren(...(d.itens.length ? d.itens.map(linha) : [el("p", { class: "legenda" }, busca ? "Ninguém encontrado com esse ID." : "Ninguém se registrou ainda.")]));
+
+      const anterior = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "← Anterior");
+      const proxima = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "Próxima →");
+      anterior.disabled = d.pagina <= 1;
+      proxima.disabled = d.pagina >= d.paginas;
+      anterior.addEventListener("click", () => { pagina--; carregar(); });
+      proxima.addEventListener("click", () => { pagina++; carregar(); });
+      nav.replaceChildren(anterior, el("span", { class: "legenda" }, `Página ${d.pagina} de ${d.paginas}`), proxima);
+    } catch (e) {
+      lista.replaceChildren(el("div", { class: "aviso erro" }, e.message));
+    }
+  }
+
+  function linha(p) {
+    const remover = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "Remover registro");
+    const nome = p.nome || (p.naoEstaNoServidor ? "(saiu do servidor)" : p.id);
+
+    remover.addEventListener("click", async () => {
+      if (!confirm(`Remover o registro de ${nome}?` + (tirarCargo.checked && p.cargo ? `\nO cargo "${p.cargo.nome}" também será tirado.` : ""))) return;
+
+      remover.disabled = true;
+
+      try {
+        const r = await chamar(`${base}/${p.id}?cargo=${tirarCargo.checked ? 1 : 0}`, { method: "DELETE" });
+        aviso(r.aviso || "Registro removido ✓", !!r.aviso);
+        carregar();
+      } catch (e) {
+        aviso(e.message, true);
+        remover.disabled = false;
+      }
+    });
+
+    return el("div", { class: "opcao" },
+      el("div", { class: "txt" },
+        el("b", {}, nome),
+        el("span", {}, `ID ${p.id} · registrado em ${new Date(p.registradoEm).toLocaleString("pt-BR")}` + (p.cargo ? ` · cargo ${p.cargo.nome}` : ""))),
+      remover);
+  }
+
+  const buscar = el("button", { class: "botao botao-pequeno", type: "button" }, "🔎 Buscar");
+  const buscarAgora = () => { busca = campoBusca.value.trim(); pagina = 1; carregar(); };
+
+  buscar.addEventListener("click", buscarAgora);
+  campoBusca.addEventListener("keydown", e => { if (e.key === "Enter") buscarAgora(); });
+
+  caixa.append(
+    total,
+    el("p", { class: "legenda" }, "Quem já usou os botões do painel de registro. Remover o registro libera a pessoa para se registrar de novo."),
+    el("div", { class: "botoes-linha" }, campoBusca, buscar),
+    el("label", { class: "legenda" }, tirarCargo, " Tirar também o cargo que o registro deu"),
+    lista,
+    nav
+  );
+
+  carregar();
+
+  return caixa;
+}
+
+// ---------- Comandos do servidor ----------
+async function secaoComandos(id, alvo) {
+  const base = `/api/guilds/${id}/comandos`;
+  let d = await chamar(base);
+  let editando = null; // comando em edição
+
+  const campo = (rotulo, input, dica) => el("label", { class: "campo" }, el("b", {}, rotulo), input, dica ? el("span", {}, dica) : "");
+
+  function desenhar() {
+    const nome = el("input", { type: "text", maxlength: "32", placeholder: "ex.: regras", value: editando?.nome || "" });
+    const descricao = el("input", { type: "text", maxlength: "100", placeholder: "Aparece no /help", value: editando?.descricao || "" });
+    const resposta = el("textarea", { rows: "5", maxlength: "1800", placeholder: "O que o bot responde. Ex.: Oi {user}! Bem-vindo ao {server}." });
+    resposta.value = editando?.resposta || "";
+    const embed = el("input", { type: "checkbox" });
+    embed.checked = !!editando?.embed;
+    const cor = el("input", { type: "color", value: editando?.cor || "#5865F2" });
+
+    const salvar = el("button", { class: "botao", type: "button" }, editando ? "💾 Salvar alterações" : "➕ Criar comando");
+
+    salvar.addEventListener("click", async () => {
+      salvar.disabled = true;
+
+      try {
+        const corpo = { nome: nome.value, descricao: descricao.value, resposta: resposta.value, embed: embed.checked, cor: cor.value };
+
+        d = await chamar(editando ? `${base}/${editando.id}` : base, { method: editando ? "PUT" : "POST", body: JSON.stringify(corpo) });
+        aviso(editando ? "Comando salvo ✓" : "Comando criado ✓");
+        editando = null;
+        desenhar();
+      } catch (e) {
+        aviso(e.message, true);
+        salvar.disabled = false;
+      }
+    });
+
+    const cancelar = editando ? el("button", { class: "botao botao-claro", type: "button", onclick: () => { editando = null; desenhar(); } }, "Cancelar") : "";
+
+    const itens = d.comandos.map(c => {
+      const editar = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "✏️ Editar");
+      const apagar = el("button", { class: "botao botao-pequeno perigo", type: "button" }, "Apagar");
+
+      editar.addEventListener("click", () => { editando = c; desenhar(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+      apagar.addEventListener("click", async () => {
+        if (!confirm(`Apagar o comando "${c.nome}"?`)) return;
+
+        apagar.disabled = true;
+
+        try {
+          d = await chamar(`${base}/${c.id}`, { method: "DELETE" });
+          if (editando?.id === c.id) editando = null;
+          aviso("Comando apagado ✓");
+          desenhar();
+        } catch (e) {
+          aviso(e.message, true);
+          apagar.disabled = false;
+        }
+      });
+
+      return el("div", { class: "opcao" },
+        el("div", { class: "txt" }, el("b", {}, d.prefixo + c.nome + (c.embed ? "  · embed" : "")), el("span", {}, c.resposta.length > 90 ? c.resposta.slice(0, 90) + "…" : c.resposta)),
+        el("div", { class: "botoes-linha" }, editar, apagar));
+    });
+
+    alvo.replaceChildren(
+      el("p", { class: "legenda" }, `Crie comandos só deste servidor. Quem digitar ${d.prefixo}nome recebe a resposta, e todos aparecem numa categoria "⭐ Comandos do servidor" no /help. Até ${d.limite} comandos (${d.comandos.length}/${d.limite}).`),
+      ...(itens.length ? itens : [el("p", { class: "legenda" }, "Nenhum comando criado ainda.")]),
+      el("div", { class: "cartao-embed bloco" },
+        el("b", {}, editando ? `✏️ Editando ${d.prefixo}${editando.nome}` : "➕ Novo comando"),
+        campo("Nome do comando", nome, "Letras minúsculas, números, - ou _ (sem o prefixo)."),
+        campo("Descrição", descricao, "Texto curto que aparece no /help."),
+        campo("Resposta", resposta, "Variáveis: {user} (marca quem usou, sem notificar), {username}, {server}, {members}, {channel}."),
+        el("label", { class: "legenda" }, embed, " Enviar a resposta dentro de um embed (caixa colorida) ", cor),
+        el("div", { class: "acoes" }, salvar, cancelar))
+    );
+  }
+
+  desenhar();
+}
 
 async function secaoPremium(id, alvo) {
   const base = `/api/guilds/${id}/premium`;
