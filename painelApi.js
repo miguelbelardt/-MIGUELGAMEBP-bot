@@ -43,6 +43,8 @@ const { getPremiumServidor } = require("./database/premiumServidor.js");
 const painelPerfilServidor = require("./painelPerfilServidor.js");
 const avisosServidor = require("./avisosServidor.js");
 const corCargoBot = require("./corCargoBot.js");
+const prefixoServidor = require("./prefixoServidor.js");
+const comandosServidor = require("./comandosServidor.js");
 
 const API_URL = (process.env.API_URL || "https://miguelgamebp-bot.fadehost.app").replace(/\/+$/, "");
 const SITE_URL = (process.env.SITE_URL || "https://miguelbelardt.github.io").replace(/\/+$/, "");
@@ -796,6 +798,75 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, { ...(await painelYouTube.ler(guild)), resultado: r || undefined });
+        }
+
+        const rgl = caminho.match(/^\/api\/guilds\/(\d+)\/registro\/registrados(?:\/(\d+))?$/);
+
+        if (rgl) {
+            const guild = await guildAutorizada(req, res, rgl[1]);
+
+            if (!guild) return;
+
+            if (req.method === "GET" && !rgl[2]) {
+                const url = new URL(req.url, "http://x");
+
+                return json(res, 200, await painelRegistro.listarRegistrados(guild, url.searchParams.get("pagina"), url.searchParams.get("busca")));
+            }
+
+            if (req.method === "DELETE" && rgl[2]) {
+                const url = new URL(req.url, "http://x");
+                const r = await painelRegistro.removerRegistrado(guild, rgl[2], url.searchParams.get("cargo") === "1");
+
+                if (r?.erro) return json(res, 400, r);
+
+                return json(res, 200, r);
+            }
+
+            return json(res, 405, { erro: "Método não permitido." });
+        }
+
+        const pf = caminho.match(/^\/api\/guilds\/(\d+)\/prefixo$/);
+
+        if (pf) {
+            const guild = await guildAutorizada(req, res, pf[1]);
+
+            if (!guild) return;
+
+            if (req.method === "PUT") {
+                const corpo = await lerCorpo(req);
+                const r = await prefixoServidor.definir(guild.id, corpo?.prefixo);
+
+                if (r?.erro) return json(res, 400, r);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, await prefixoServidor.ler(guild.id));
+        }
+
+        const cs = caminho.match(/^\/api\/guilds\/(\d+)\/comandos(?:\/(\d+))?$/);
+
+        if (cs) {
+            const guild = await guildAutorizada(req, res, cs[1]);
+
+            if (!guild) return;
+
+            // nomes que o servidor não pode usar (comandos do bot)
+            const reservados = new Set([...(client.commands?.keys?.() || []), "help", "ajuda"]);
+            let r = null;
+
+            if (req.method === "POST" && !cs[2]) r = await comandosServidor.criar(guild.id, await lerCorpo(req), reservados);
+            else if (req.method === "PUT" && cs[2]) r = await comandosServidor.editar(guild.id, cs[2], await lerCorpo(req), reservados);
+            else if (req.method === "DELETE" && cs[2]) r = await comandosServidor.remover(guild.id, cs[2]);
+            else if (req.method !== "GET" || cs[2]) return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, {
+                comandos: await comandosServidor.listar(guild.id),
+                limite: comandosServidor.LIMITE,
+                prefixo: await prefixoServidor.efetivo(guild.id)
+            });
         }
 
         const rg = caminho.match(/^\/api\/guilds\/(\d+)\/registro(?:\/(painel|publicar|paginas|botoes)(?:\/(\d+)(?:\/(botoes))?)?)?$/);

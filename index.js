@@ -2790,11 +2790,18 @@ client.on(
             return;
         }
 
+        // Prefixo do servidor (Premium pode trocar; o padrão é o ')
+        const prefixoAtual =
+            message.guild
+                ? await require("./prefixoServidor.js").efetivo(message.guild.id)
+                : PREFIXO;
+
         if (
-            conteudo
-                .charAt(0)
-                .toLowerCase() !==
-            PREFIXO
+            !conteudo
+                .toLowerCase()
+                .startsWith(
+                    prefixoAtual.toLowerCase()
+                )
         ) {
 
             return;
@@ -2802,7 +2809,7 @@ client.on(
 
         const depoisDoPrefixo =
             conteudo
-                .slice(1)
+                .slice(prefixoAtual.length)
                 .trim();
 
         if (
@@ -2829,12 +2836,56 @@ client.on(
             return;
         }
 
-        const comando =
+        let comando =
             client.commands.get(
                 nomeComando
             );
 
+        // Comandos movidos para o site não funcionam mais pelo prefixo
+        if (comando?.oculto) {
+            comando = null;
+        }
+
+        // Comandos criados pelo próprio servidor (aba "Comandos" do site)
+        if (!comando && message.guild) {
+            try {
+                const personalizado =
+                    await require("./comandosServidor.js").achar(
+                        message.guild.id,
+                        nomeComando
+                    );
+
+                if (personalizado) {
+                    if (monitor.estaBloqueado(message.author.id, message.guild.id)) {
+                        return;
+                    }
+
+                    monitor.registrarUso(`servidor:${personalizado.nome}`);
+
+                    await message.reply(
+                        require("./comandosServidor.js").montarResposta(
+                            personalizado,
+                            message
+                        )
+                    );
+
+                    return;
+                }
+            } catch (erro) {
+                console.error(
+                    "❌ Erro em comando do servidor:",
+                    erro
+                );
+            }
+        }
+
         if (!comando) {
+
+            // Com prefixo personalizado (ex.: "." ou "!") qualquer frase começaria
+            // um "comando": nesse caso ignora em silêncio.
+            if (prefixoAtual !== PREFIXO) {
+                return;
+            }
 
             console.log(
                 `⚠️ Comando não encontrado: ${nomeComando}`

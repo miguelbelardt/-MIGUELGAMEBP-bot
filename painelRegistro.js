@@ -536,7 +536,90 @@ async function excluirTudo(guild) {
     return { ok: true };
 }
 
+// =====================================================
+// 👥 PESSOAS REGISTRADAS
+// =====================================================
+
+const POR_PAGINA = 20;
+
+async function listarRegistrados(guild, paginaPedida, busca) {
+    const q = String(busca || "").trim();
+    const filtroId = /^\d{3,25}$/.test(q);
+    const onde = filtroId ? "guild_id = ? AND user_id LIKE ?" : "guild_id = ?";
+    const args = filtroId ? [guild.id, `%${q}%`] : [guild.id];
+
+    const [[{ total }]] = await mysqlPool.query(`SELECT COUNT(*) AS total FROM registro_usuarios WHERE ${onde}`, args);
+    const paginas = Math.max(1, Math.ceil(Number(total) / POR_PAGINA));
+    const pagina = Math.min(Math.max(1, parseInt(paginaPedida, 10) || 1), paginas);
+
+    const [linhas] = await mysqlPool.query(
+        `SELECT user_id, cargo_id, registrado_em FROM registro_usuarios WHERE ${onde} ORDER BY registrado_em DESC LIMIT ? OFFSET ?`,
+        [...args, POR_PAGINA, (pagina - 1) * POR_PAGINA]
+    );
+
+    let membros = new Map();
+
+    try {
+        if (linhas.length) membros = await guild.members.fetch({ user: linhas.map(l => l.user_id) });
+    } catch { /* mostra só o ID */ }
+
+    return {
+        total: Number(total),
+        pagina,
+        paginas,
+        itens: linhas.map(l => {
+            const m = membros.get?.(l.user_id) || null;
+            const cargo = l.cargo_id ? guild.roles.cache.get(l.cargo_id) : null;
+
+            return {
+                id: l.user_id,
+                nome: m ? m.displayName : null,
+                usuario: m ? m.user.username : null,
+                avatar: m ? m.displayAvatarURL({ size: 64, extension: "png" }) : null,
+                naoEstaNoServidor: !m,
+                registradoEm: Number(l.registrado_em),
+                cargo: cargo ? { id: cargo.id, nome: cargo.name } : (l.cargo_id ? { id: l.cargo_id, nome: "(cargo apagado)" } : null)
+            };
+        })
+    };
+}
+
+// Tira o registro da pessoa (e, se pedido, o cargo que o registro deu)
+async function removerRegistrado(guild, userId, tirarCargo) {
+    if (!/^\d{15,25}$/.test(String(userId))) return { erro: "ID inválido." };
+
+    const [linhas] = await mysqlPool.query(
+        "SELECT cargo_id FROM registro_usuarios WHERE guild_id = ? AND user_id = ?",
+        [guild.id, userId]
+    );
+
+    if (!linhas.length) return { erro: "Essa pessoa não está registrada." };
+
+    let aviso = null;
+
+    if (tirarCargo && linhas[0].cargo_id) {
+        const membro = await guild.members.fetch(userId).catch(() => null);
+
+        if (membro && membro.roles.cache.has(linhas[0].cargo_id)) {
+            const podeTirar = cargoPodeSerDado(guild, linhas[0].cargo_id);
+
+            if (podeTirar.erro) {
+                aviso = "Registro removido, mas não consegui tirar o cargo: " + podeTirar.erro;
+            } else {
+                await membro.roles.remove(linhas[0].cargo_id, "Registro removido pelo painel").catch(() => {
+                    aviso = "Registro removido, mas não consegui tirar o cargo.";
+                });
+            }
+        }
+    }
+
+    await mysqlPool.query("DELETE FROM registro_usuarios WHERE guild_id = ? AND user_id = ?", [guild.id, userId]);
+
+    return { ok: true, aviso };
+}
+
 module.exports = {
+    listarRegistrados, removerRegistrado,
     ler, salvarPainel, publicar,
     adicionarPagina, salvarPagina, removerPagina,
     adicionarBotao, editarBotao, removerBotao,
