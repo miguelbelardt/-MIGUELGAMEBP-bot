@@ -10,6 +10,8 @@ const {
 const { nomeBot } = require("../botNome.js");
 const { cartao, enviarV2 } = require("../v2.js");
 const { isAdm } = require("../database/database.js");
+const prefixoServidor = require("../prefixoServidor.js");
+const comandosServidor = require("../comandosServidor.js");
 
 const DONO_ID = "1124140396516225044";
 
@@ -174,6 +176,27 @@ const SECOES = [
 
 const IGNORADOS = new Set(["help", "ajuda"]);
 
+// Categoria criada pelos servidores (só aparece se o servidor tem comandos)
+const SECAO_SERVIDOR = {
+    id: "servidor",
+    nome: "Comandos do servidor",
+    emoji: "⭐",
+    resumo: "Comandos criados por este servidor"
+};
+
+// Contexto de cada painel: prefixo do servidor + comandos criados por ele
+async function carregarContexto(guildId) {
+    let prefixo = PREFIXO;
+    let custom = [];
+
+    if (guildId) {
+        try { prefixo = await prefixoServidor.efetivo(guildId); } catch { /* usa o padrão */ }
+        try { custom = await comandosServidor.listar(guildId); } catch { /* sem comandos */ }
+    }
+
+    return { prefixo, custom, secoes: custom.length ? [...SECOES, SECAO_SERVIDOR] : SECOES };
+}
+
 const ACESSO_RAPIDO = [
     "play", "perfil", "rank", "loja",
     "atm", "trabalhar", "serverinfo", "help"
@@ -184,8 +207,11 @@ const ACESSO_RAPIDO = [
 // =====================================================
 
 function comandosDaSecao(client, secao, ehAdm) {
+    // "oculto" = comando movido para o site: continua carregado, mas não aparece
     const existentes = new Set(
-        [...client.commands.keys()].filter(nome => ehAdm || !SO_ADM.has(nome))
+        [...client.commands]
+            .filter(([nome, comando]) => !comando.oculto && (ehAdm || !SO_ADM.has(nome)))
+            .map(([nome]) => nome)
     );
     const lista = [];
 
@@ -201,7 +227,7 @@ function comandosDaSecao(client, secao, ehAdm) {
         }
 
         for (const [nome, comando] of client.commands) {
-            if (conhecidos.has(nome) || IGNORADOS.has(nome)) continue;
+            if (conhecidos.has(nome) || IGNORADOS.has(nome) || comando.oculto) continue;
             if (!ehAdm && SO_ADM.has(nome)) continue;
             lista.push([nome, comando.data?.description || "Sem descrição."]);
         }
@@ -217,13 +243,13 @@ function cabecalho(secao) {
 const RODAPE =
     `-# ${nomeBot()} • Use o menu para navegar. Os controles são de quem abriu o painel e da equipe com permissão de gestão.`;
 
-function textoCentral(client, ehAdm) {
-    const total = [...client.commands.keys()]
-        .filter(nome => !IGNORADOS.has(nome) && (ehAdm || !SO_ADM.has(nome))).length;
+function textoCentral(client, ehAdm, ctx) {
+    const total = [...client.commands]
+        .filter(([nome, comando]) => !comando.oculto && !IGNORADOS.has(nome) && (ehAdm || !SO_ADM.has(nome))).length;
 
     const atalhos = ACESSO_RAPIDO
         .filter(nome => client.commands.has(nome))
-        .map(nome => `\`${PREFIXO}${nome}\``)
+        .map(nome => `\`${ctx.prefixo}${nome}\``)
         .join(" · ");
 
     return (
@@ -238,19 +264,21 @@ function textoCentral(client, ehAdm) {
             `O botão **Início** volta para esta página, **Atualizar** reconstrói o painel e **Fechar** encerra a ajuda.\n\n` +
 
             `⌨️ **Prefixo e slash**\n` +
-            `Prefixo configurado: \`${PREFIXO}\`. Os comandos slash aparecem ao digitar \`/\`.\n\n` +
+            `Prefixo configurado: \`${ctx.prefixo}\`. Os comandos slash aparecem ao digitar \`/\`.\n\n` +
 
-            `📊 **${total}** comandos disponíveis\n\n` +
+            `📊 **${total}** comandos disponíveis` + (ctx.custom.length ? ` · ⭐ **${ctx.custom.length}** do servidor` : "") + `\n\n` +
             `💡 *Dica: entre em uma call antes de pedir música.*`
     );
 }
 
-function textoSecao(client, secao, ehAdm) {
-    const lista = comandosDaSecao(client, secao, ehAdm);
+function textoSecao(client, secao, ehAdm, ctx) {
+    const lista = secao.id === "servidor"
+        ? ctx.custom.map(c => [c.nome, c.descricao])
+        : comandosDaSecao(client, secao, ehAdm);
 
     const texto = lista.length
         ? lista
-            .map(([nome, descricao]) => `**/${nome}**\n┗ ${descricao}\n┗ Prefixo: \`${PREFIXO}${nome}\``)
+            .map(([nome, descricao]) => secao.id === "servidor" ? `**${ctx.prefixo}${nome}**\n┗ ${descricao}` : `**/${nome}**\n┗ ${descricao}\n┗ Prefixo: \`${ctx.prefixo}${nome}\``)
             .join("\n\n")
         : "Nenhum comando disponível nesta seção.";
 
@@ -260,22 +288,22 @@ function textoSecao(client, secao, ehAdm) {
     return cab + `*${secao.resumo}*\n\n${texto}`.slice(0, 3500 - cab.length);
 }
 
-function montarTexto(client, id, ehAdm) {
-    const secao = SECOES.find(s => s.id === id) || SECOES[0];
-    return secao.id === "central" ? textoCentral(client, ehAdm) : textoSecao(client, secao, ehAdm);
+function montarTexto(client, id, ehAdm, ctx) {
+    const secao = ctx.secoes.find(s => s.id === id) || SECOES[0];
+    return secao.id === "central" ? textoCentral(client, ehAdm, ctx) : textoSecao(client, secao, ehAdm, ctx);
 }
 
 // =====================================================
 // 🎛️ COMPONENTES
 // =====================================================
 
-function montarComponentes(idPainel, secaoAtual, desativado = false) {
+function montarComponentes(idPainel, secaoAtual, ctx, desativado = false) {
     const menu = new StringSelectMenuBuilder()
         .setCustomId(`help_menu_${idPainel}`)
         .setPlaceholder("🧭 Escolha uma seção para explorar...")
         .setDisabled(desativado)
         .addOptions(
-            SECOES.map(secao => ({
+            ctx.secoes.map(secao => ({
                 label: secao.nome,
                 description: secao.resumo.slice(0, 100),
                 value: secao.id,
@@ -312,14 +340,14 @@ function montarComponentes(idPainel, secaoAtual, desativado = false) {
 }
 
 // Mensagem completa (texto + menu + botões) num cartão V2
-function montarMensagem(client, idPainel, secaoAtual, ehAdm, desativado = false) {
+function montarMensagem(client, idPainel, secaoAtual, ehAdm, ctx, desativado = false) {
     return enviarV2(
         cartao({
             cor: COR,
             itens: [
-                montarTexto(client, secaoAtual, ehAdm),
+                montarTexto(client, secaoAtual, ehAdm, ctx),
                 "---",
-                ...montarComponentes(idPainel, secaoAtual, desativado),
+                ...montarComponentes(idPainel, secaoAtual, ctx, desativado),
                 RODAPE
             ]
         })
@@ -330,7 +358,7 @@ function montarMensagem(client, idPainel, secaoAtual, ehAdm, desativado = false)
 // 🚀 ABRIR O PAINEL (slash e prefixo usam o mesmo)
 // =====================================================
 
-async function abrirPainel(client, donoId, enviar) {
+async function abrirPainel(client, donoId, enviar, guildId = null) {
     const idPainel = Date.now().toString(36);
     let secaoAtual = "central";
 
@@ -345,7 +373,9 @@ async function abrirPainel(client, donoId, enviar) {
         }
     }
 
-    const mensagem = await enviar(montarMensagem(client, idPainel, secaoAtual, ehAdm));
+    let ctx = await carregarContexto(guildId);
+
+    const mensagem = await enviar(montarMensagem(client, idPainel, secaoAtual, ehAdm, ctx));
 
     if (!mensagem || typeof mensagem.createMessageComponentCollector !== "function") return;
 
@@ -369,7 +399,7 @@ async function abrirPainel(client, donoId, enviar) {
 
             if (interacao.customId.startsWith("help_fechar_")) {
                 coletor.stop("fechado");
-                await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm, true));
+                await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm, ctx, true));
                 await interacao.deleteReply().catch(() => {});
                 return;
             }
@@ -381,7 +411,11 @@ async function abrirPainel(client, donoId, enviar) {
             }
             // "Atualizar" só reconstrói o painel da seção atual
 
-            await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm));
+            ctx = await carregarContexto(guildId);
+
+            if (!ctx.secoes.some(x => x.id === secaoAtual)) secaoAtual = "central";
+
+            await interacao.update(montarMensagem(client, idPainel, secaoAtual, ehAdm, ctx));
 
             coletor.resetTimer();
         } catch (erro) {
@@ -392,7 +426,7 @@ async function abrirPainel(client, donoId, enviar) {
     coletor.on("end", async (_, motivo) => {
         if (motivo === "fechado") return;
         try {
-            await mensagem.edit(montarMensagem(client, idPainel, secaoAtual, ehAdm, true));
+            await mensagem.edit(montarMensagem(client, idPainel, secaoAtual, ehAdm, ctx, true));
         } catch (_erro) {
             // mensagem apagada: nada a fazer
         }
@@ -408,11 +442,11 @@ module.exports = {
         await abrirPainel(interaction.client, interaction.user.id, async dados => {
             await interaction.reply(dados);
             return interaction.fetchReply();
-        });
+        }, interaction.guildId);
     },
 
     async handlePrefix(message) {
-        await abrirPainel(message.client, message.author.id, dados => message.reply(dados));
+        await abrirPainel(message.client, message.author.id, dados => message.reply(dados), message.guildId);
     },
 
     abrirPainel
