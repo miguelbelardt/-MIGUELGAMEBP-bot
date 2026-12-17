@@ -176,6 +176,7 @@ const SECOES = [
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
+  { chave: "minecraft", emoji: "⛏️", nome: "Minecraft" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
   { chave: "autorole", emoji: "🤖", nome: "Autorole" },
   { chave: "premium", emoji: "💎", nome: "Premium" }
@@ -276,6 +277,7 @@ async function telaServidor(id, secaoInicial = "geral") {
         lista.append(blocoRegistrados(id));
       }
       else if (chave === "comandos") await secaoComandos(id, conteudo);
+      else if (chave === "minecraft") await secaoMinecraft(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
       else if (chave === "autorole") await secaoAutorole(id, conteudo);
       else await secaoPremium(id, conteudo);
@@ -2779,6 +2781,97 @@ function blocoRegistrados(id) {
   carregar();
 
   return caixa;
+}
+
+// ---------- Minecraft ----------
+async function secaoMinecraft(id, alvo) {
+  const base = `/api/guilds/${id}/minecraft`;
+  const d = await chamar(base);
+  const c = d.config;
+  const campo = (rotulo, input, dica) => el("label", { class: "campo" }, el("b", {}, rotulo), input, dica ? el("span", {}, dica) : "");
+
+  const seletor = valor => {
+    const s = el("select", {}, el("option", { value: "" }, "— nenhum —"), ...d.canais.map(x => el("option", { value: x.id }, "#" + x.nome)));
+    s.value = valor || "";
+    return s;
+  };
+
+  const ip = el("input", { type: "text", maxlength: "120", placeholder: "play.exemplo.com ou meuserver.aternos.me", value: c.ip });
+  const canalStatus = seletor(c.canalStatus);
+  const canalLog = seletor(c.canalLog);
+
+  const caixas = Object.entries(d.eventos).map(([chave, nome]) => {
+    const i = el("input", { type: "checkbox", value: chave });
+    i.checked = !!c.eventos[chave];
+
+    return el("label", { class: "legenda", style: "display:block" }, i, " " + nome);
+  });
+
+  const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
+
+  salvar.addEventListener("click", async () => {
+    salvar.disabled = true;
+
+    try {
+      const eventos = Object.fromEntries(caixas.map(l => { const i = l.querySelector("input"); return [i.value, i.checked]; }));
+
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), canalStatus: canalStatus.value, canalLog: canalLog.value, eventos }) });
+      aviso("Salvo ✓");
+    } catch (e) {
+      aviso(e.message, true);
+    }
+
+    salvar.disabled = false;
+  });
+
+  // token do plugin (aparece só uma vez)
+  const caixaToken = el("div", {});
+  const gerar = el("button", { class: "botao botao-claro botao-pequeno", type: "button" }, c.temToken ? "🔄 Gerar novo token" : "🔑 Gerar token");
+  const revogar = el("button", { class: "botao botao-claro botao-pequeno", type: "button" }, "🗑️ Revogar token");
+
+  gerar.addEventListener("click", async () => {
+    if (c.temToken && !confirm("Gerar um novo token invalida o anterior (o plugin para de enviar até você trocar o token). Continuar?")) return;
+
+    try {
+      const r = await chamar(`${base}/token`, { method: "POST" });
+
+      c.temToken = true;
+      gerar.textContent = "🔄 Gerar novo token";
+      caixaToken.replaceChildren(
+        el("div", { class: "aviso" }, "Copie agora: este token não aparece de novo."),
+        el("input", { type: "text", readonly: "true", value: r.token, "aria-label": "Token", onclick: e => e.target.select() }));
+    } catch (e) {
+      aviso(e.message, true);
+    }
+  });
+
+  revogar.addEventListener("click", async () => {
+    if (!confirm("Revogar o token? O plugin deixa de enviar o log.")) return;
+
+    try {
+      await chamar(`${base}/token`, { method: "DELETE" });
+      c.temToken = false;
+      caixaToken.replaceChildren(el("div", { class: "legenda" }, "Token revogado."));
+    } catch (e) {
+      aviso(e.message, true);
+    }
+  });
+
+  alvo.replaceChildren(
+    el("h2", {}, "⛏️ Minecraft"),
+    el("p", { class: "legenda" }, "Mostre o status do seu servidor e receba o log dos jogadores no Discord. O comando /minecraft status também usa o IP padrão daqui."),
+    el("h3", {}, "📡 Status do servidor"),
+    campo("IP do servidor", ip, "Java. Funciona com servidores públicos, inclusive Aternos."),
+    campo("Canal do painel de status", canalStatus, "O bot mantém uma mensagem aqui, atualizada a cada 5 minutos."),
+    el("h3", {}, "📜 Log do servidor (precisa de plugin)"),
+    el("p", { class: "legenda" }, "O log vem de um plugin instalado no servidor de Minecraft (Paper/Spigot), que envia os eventos para o bot. Aternos sem plugins não consegue enviar."),
+    campo("Canal do log", canalLog),
+    el("div", { class: "campo" }, el("b", {}, "Eventos que aparecem no log"), ...caixas),
+    el("div", { class: "acoes" }, salvar),
+    el("h3", {}, "🔑 Token do plugin"),
+    el("p", { class: "legenda" }, `O plugin envia os eventos para ${API}/api/minecraft/evento usando este token. Guarde-o em segredo: quem tiver o token consegue postar no seu canal de log.`),
+    el("div", { class: "acoes" }, gerar, ...(c.temToken ? [revogar] : [])),
+    caixaToken);
 }
 
 // ---------- Comandos do servidor ----------

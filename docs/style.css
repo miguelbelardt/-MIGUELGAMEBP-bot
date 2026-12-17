@@ -360,3 +360,10 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .cartao-aniv p{margin:0}
 .cartao-aniv small{opacity:.75}
 .botao-aniv{justify-self:start}
+
+/* lista de pessoas registradas (celular) */
+.secao .cartao-embed.bloco input[type=search]{padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo2);color:var(--texto);font:inherit;flex:1 1 160px;min-width:0}
+.secao .cartao-embed.bloco{min-width:0;max-width:100%;box-sizing:border-box}
+.secao .cartao-embed.bloco .opcao{flex-wrap:wrap;gap:10px;min-width:0}
+.secao .cartao-embed.bloco .opcao .txt{min-width:0;flex:1 1 180px;overflow-wrap:anywhere}
+.secao .cartao-embed.bloco .botoes-linha{flex-wrap:wrap;align-items:center;gap:8px}

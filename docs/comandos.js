@@ -2,6 +2,17 @@
 // [nome, descrição, precisa de permissão (1 = ADM)]
 window.CATEGORIAS = [
  {
+  "icone": "⛏️",
+  "nome": "Minecraft",
+  "comandos": [
+   [
+    "minecraft",
+    "Status de um servidor de Minecraft e skin/UUID de jogadores.",
+    0
+   ]
+  ]
+ },
+ {
   "icone": "💰",
   "nome": "Economia",
   "comandos": [
