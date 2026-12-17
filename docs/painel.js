@@ -2864,7 +2864,7 @@ async function secaoMinecraft(id, alvo) {
     campo("IP do servidor", ip, "Java. Funciona com servidores públicos, inclusive Aternos."),
     campo("Canal do painel de status", canalStatus, "O bot mantém uma mensagem aqui, atualizada a cada 5 minutos."),
     el("h3", {}, "📜 Log do servidor (precisa de plugin)"),
-    el("p", { class: "legenda" }, "O log vem de um plugin instalado no servidor de Minecraft (Paper/Spigot), que envia os eventos para o bot. Aternos sem plugins não consegue enviar."),
+    el("p", { class: "legenda" }, "O log vem de um plugin instalado no servidor de Minecraft (Paper/Spigot 1.21+), que envia os eventos para o bot. No Aternos, use o botão de enviar (seta para cima) na página Plugins."),
     campo("Canal do log", canalLog),
     el("div", { class: "campo" }, el("b", {}, "Eventos que aparecem no log"), ...caixas),
     el("div", { class: "acoes" }, salvar),
