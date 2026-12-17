@@ -183,6 +183,39 @@ const rede = {
 
 const cacheStatus = new Map();
 
+function decodificar(t) {
+    return String(t || "")
+        .replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&quot;/g, "\"")
+        .replace(/&#0?39;/g, "'").replace(/&amp;/g, "&");
+}
+
+// Aternos (e hosts parecidos) respondem "online" quando o servidor está desligado,
+// com uma versão tipo "● Offline" e um texto de propaganda. Aqui isso vira o estado real.
+function interpretar(d) {
+    const versaoCrua = decodificar(d?.version || "").trim();
+    const motd = decodificar((d?.motd?.clean || []).join("\n")).trim();
+    const marcador = versaoCrua.match(/^[●•]\s*(.+)$/);
+
+    let estado = d?.online ? "online" : "offline";
+
+    if (marcador) {
+        const rotulo = marcador[1].toLowerCase();
+
+        estado = /offline/.test(rotulo) ? "offline" : "iniciando";
+    } else if (d?.online && /this server is offline/i.test(motd)) {
+        estado = "offline";
+    }
+
+    const placeholder = !!marcador || /this server is offline/i.test(motd);
+
+    return {
+        estado,
+        online: estado === "online",
+        versao: placeholder ? "" : versaoCrua,
+        motd: placeholder ? "" : motd.split("\n").slice(0, 2).join("\n").slice(0, 200)
+    };
+}
+
 async function consultar(ip) {
     const chave = String(ip).toLowerCase();
     const guardado = cacheStatus.get(chave);
@@ -190,15 +223,17 @@ async function consultar(ip) {
     if (guardado && Date.now() - guardado.em < CACHE_STATUS_MS) return guardado.dados;
 
     const d = await rede.json(`https://api.mcsrvstat.us/3/${encodeURIComponent(chave)}`);
+    const i = interpretar(d);
 
     const dados = {
         ip: chave,
-        online: !!d?.online,
-        jogadores: d?.players?.online ?? 0,
-        max: d?.players?.max ?? 0,
-        lista: (d?.players?.list || []).map(j => j.name).filter(Boolean).slice(0, 40),
-        versao: d?.version || "",
-        motd: (d?.motd?.clean || []).join("\n").trim(),
+        estado: i.estado,
+        online: i.online,
+        jogadores: i.online ? (d?.players?.online ?? 0) : 0,
+        max: i.online ? (d?.players?.max ?? 0) : 0,
+        lista: i.online ? (d?.players?.list || []).map(j => j.name).filter(Boolean).slice(0, 40) : [],
+        versao: i.versao,
+        motd: i.motd,
         icone: `https://api.mcsrvstat.us/icon/${encodeURIComponent(chave)}`
     };
 
@@ -212,18 +247,25 @@ function escapar(texto) {
 }
 
 function cartaoStatus(dados, nota = "") {
-    const cor = dados.online ? 0x57F287 : 0xED4245;
+    const estado = dados.estado || (dados.online ? "online" : "offline");
+    const cor = { online: 0x57F287, offline: 0xED4245, iniciando: 0xFEE75C }[estado];
 
-    const linhas = dados.online
-        ? [
-            `## ⛏️ ${escapar(dados.ip)}  🟢 Online`,
-            `👥 **${dados.jogadores}/${dados.max}** jogadores${dados.versao ? `  ·  🧩 ${escapar(dados.versao)}` : ""}`
-        ]
-        : [`## ⛏️ ${escapar(dados.ip)}  🔴 Offline`, "O servidor está desligado ou não respondeu."];
+    const linhas = [`### ⛏️ ${escapar(dados.ip)}`];
 
-    if (dados.online && dados.motd) linhas.push(`> ${escapar(dados.motd).replace(/\n/g, "\n> ")}`);
+    if (estado === "online") {
+        linhas.push(
+            `🟢 **Online**  ·  👥 **${dados.jogadores}/${dados.max}** jogadores` +
+            (dados.versao ? `  ·  🧩 ${escapar(dados.versao)}` : "")
+        );
 
-    if (dados.online && dados.lista.length) linhas.push(`**Jogando agora:** ${dados.lista.map(escapar).join(", ")}`);
+        if (dados.motd) linhas.push(`> ${escapar(dados.motd).replace(/\n/g, "\n> ")}`);
+
+        if (dados.lista.length) linhas.push(`**Jogando agora:** ${dados.lista.map(escapar).join(", ")}`);
+    } else if (estado === "iniciando") {
+        linhas.push("🟡 **Ligando…**\nO servidor está iniciando. Aguarde alguns instantes.");
+    } else {
+        linhas.push("🔴 **Offline**\nO servidor está desligado no momento.");
+    }
 
     if (nota) linhas.push(`-# ${nota}`);
 
