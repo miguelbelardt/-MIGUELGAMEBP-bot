@@ -1,0 +1,399 @@
+// =====================================================
+// ⛏️ MINECRAFT (status do servidor + log de eventos)
+// =====================================================
+// • Status: o bot consulta o servidor (API pública mcsrvstat.us) e mantém uma
+//   mensagem atualizada num canal (a cada 5 min). Funciona com qualquer servidor
+//   Java público, inclusive Aternos.
+// • Log: um plugin no servidor de Minecraft envia os eventos (entrar, sair, chat,
+//   morte, conquista, iniciar, parar) para a API do bot com um token; o bot posta
+//   no canal de log. Precisa de plugin, então não funciona no Aternos sem plugins.
+
+const crypto = require("crypto");
+const { ChannelType } = require("discord.js");
+const { mysqlPool } = require("./database/database.js");
+const { cartao, enviarV2 } = require("./v2.js");
+
+const INTERVALO_PAINEL_MS = 5 * 60 * 1000;
+const CACHE_STATUS_MS = 60 * 1000;
+const LIMITE_EVENTOS = 20;          // por servidor do Discord...
+const JANELA_EVENTOS_MS = 10 * 1000; // ...a cada 10 segundos
+
+const EVENTOS = {
+    entrada: "🟢 Jogador entrou",
+    saida: "🔴 Jogador saiu",
+    chat: "💬 Chat",
+    morte: "💀 Mortes",
+    conquista: "🏆 Conquistas",
+    inicio: "✅ Servidor iniciou",
+    parada: "⛔ Servidor parou"
+};
+
+const PADRAO_EVENTOS = { entrada: true, saida: true, chat: true, morte: true, conquista: true, inicio: true, parada: true };
+
+// ---------- tabela ----------
+
+let tabelaPronta = null;
+
+function prepararTabela() {
+    if (!tabelaPronta) {
+        tabelaPronta = mysqlPool.query(`
+            CREATE TABLE IF NOT EXISTS minecraft_servidor (
+                guild_id VARCHAR(30) PRIMARY KEY,
+                ip VARCHAR(120) NULL,
+                canal_status VARCHAR(30) NULL,
+                msg_status VARCHAR(30) NULL,
+                canal_log VARCHAR(30) NULL,
+                token_hash CHAR(64) NULL,
+                eventos TEXT NULL,
+                INDEX idx_token (token_hash)
+            )
+        `).catch(e => { tabelaPronta = null; throw e; });
+    }
+
+    return tabelaPronta;
+}
+
+function lerEventos(texto) {
+    try {
+        const o = JSON.parse(texto || "{}");
+
+        return Object.fromEntries(Object.keys(EVENTOS).map(k => [k, o[k] === undefined ? PADRAO_EVENTOS[k] : !!o[k]]));
+    } catch {
+        return { ...PADRAO_EVENTOS };
+    }
+}
+
+function linhaParaConfig(l) {
+    return {
+        ip: l?.ip || "",
+        canalStatus: l?.canal_status || "",
+        canalLog: l?.canal_log || "",
+        eventos: lerEventos(l?.eventos),
+        temToken: !!l?.token_hash
+    };
+}
+
+async function ler(guildId) {
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT * FROM minecraft_servidor WHERE guild_id = ?", [String(guildId)]);
+
+    return linhaParaConfig(l[0]);
+}
+
+// ---------- validações ----------
+
+// nome ou IP (com porta opcional): letras, números, ponto, hífen
+const REGEX_IP = /^[a-z0-9]([a-z0-9.-]{0,110}[a-z0-9])?(:\d{1,5})?$/i;
+
+function ipValido(ip) {
+    const t = String(ip || "").trim();
+
+    if (!REGEX_IP.test(t)) return null;
+
+    const porta = t.match(/:(\d+)$/);
+
+    if (porta && Number(porta[1]) > 65535) return null;
+
+    return t.toLowerCase();
+}
+
+function ehCanalDeTexto(canal) {
+    return canal?.type === ChannelType.GuildText || canal?.type === ChannelType.GuildAnnouncement;
+}
+
+async function salvar(guild, corpo) {
+    await prepararTabela();
+
+    const ip = corpo.ip ? ipValido(corpo.ip) : "";
+
+    if (corpo.ip && !ip) return { erro: "IP inválido. Use algo como play.exemplo.com ou meuserver.aternos.me:25565." };
+
+    const canalStatus = corpo.canalStatus ? String(corpo.canalStatus) : "";
+    const canalLog = corpo.canalLog ? String(corpo.canalLog) : "";
+
+    for (const id of [canalStatus, canalLog]) {
+        if (id && !ehCanalDeTexto(guild.channels.cache.get(id))) return { erro: "Canal inválido." };
+    }
+
+    if (canalStatus && !ip) return { erro: "Informe o IP do servidor para usar o painel de status." };
+
+    const eventos = lerEventos(JSON.stringify(corpo.eventos || {}));
+
+    const [l] = await mysqlPool.query("SELECT canal_status, ip FROM minecraft_servidor WHERE guild_id = ?", [guild.id]);
+    const antes = l[0];
+
+    // trocou de canal: a mensagem antiga não vale mais
+    const manterMsg = antes && antes.canal_status === (canalStatus || null);
+
+    await mysqlPool.query(
+        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE ip = VALUES(ip), canal_status = VALUES(canal_status),
+            canal_log = VALUES(canal_log), eventos = VALUES(eventos)`,
+        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos)]
+    );
+
+    if (!manterMsg) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = NULL WHERE guild_id = ?", [guild.id]);
+
+    atualizarPainel(guild.client, guild.id).catch(() => { });
+
+    return { sucesso: true };
+}
+
+// ---------- token do plugin ----------
+
+const hashToken = t => crypto.createHash("sha256").update(String(t)).digest("hex");
+
+async function gerarToken(guildId) {
+    await prepararTabela();
+
+    const token = "mc_" + crypto.randomBytes(24).toString("hex");
+
+    await mysqlPool.query(
+        `INSERT INTO minecraft_servidor (guild_id, token_hash) VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash)`,
+        [String(guildId), hashToken(token)]
+    );
+
+    return token; // aparece UMA vez; no banco fica só o hash
+}
+
+async function removerToken(guildId) {
+    await prepararTabela();
+    await mysqlPool.query("UPDATE minecraft_servidor SET token_hash = NULL WHERE guild_id = ?", [String(guildId)]);
+}
+
+// ---------- consulta de servidor ----------
+
+// permite trocar a função de rede nos testes
+const rede = {
+    async json(url, tempo = 8000) {
+        const r = await fetch(url, {
+            headers: { "User-Agent": "Zylvekai-Discord-Bot (github.com/miguelbelardt)" },
+            signal: AbortSignal.timeout(tempo)
+        });
+
+        if (r.status === 204 || r.status === 404) return null;
+        if (!r.ok) throw new Error("HTTP " + r.status);
+
+        return r.json();
+    }
+};
+
+const cacheStatus = new Map();
+
+async function consultar(ip) {
+    const chave = String(ip).toLowerCase();
+    const guardado = cacheStatus.get(chave);
+
+    if (guardado && Date.now() - guardado.em < CACHE_STATUS_MS) return guardado.dados;
+
+    const d = await rede.json(`https://api.mcsrvstat.us/3/${encodeURIComponent(chave)}`);
+
+    const dados = {
+        ip: chave,
+        online: !!d?.online,
+        jogadores: d?.players?.online ?? 0,
+        max: d?.players?.max ?? 0,
+        lista: (d?.players?.list || []).map(j => j.name).filter(Boolean).slice(0, 40),
+        versao: d?.version || "",
+        motd: (d?.motd?.clean || []).join("\n").trim(),
+        icone: `https://api.mcsrvstat.us/icon/${encodeURIComponent(chave)}`
+    };
+
+    cacheStatus.set(chave, { em: Date.now(), dados });
+
+    return dados;
+}
+
+function escapar(texto) {
+    return String(texto).replace(/[\\*_~`|>@#<]/g, m => "\\" + m);
+}
+
+function cartaoStatus(dados, nota = "") {
+    const cor = dados.online ? 0x57F287 : 0xED4245;
+
+    const linhas = dados.online
+        ? [
+            `## ⛏️ ${escapar(dados.ip)}  🟢 Online`,
+            `👥 **${dados.jogadores}/${dados.max}** jogadores${dados.versao ? `  ·  🧩 ${escapar(dados.versao)}` : ""}`
+        ]
+        : [`## ⛏️ ${escapar(dados.ip)}  🔴 Offline`, "O servidor está desligado ou não respondeu."];
+
+    if (dados.online && dados.motd) linhas.push(`> ${escapar(dados.motd).replace(/\n/g, "\n> ")}`);
+
+    if (dados.online && dados.lista.length) linhas.push(`**Jogando agora:** ${dados.lista.map(escapar).join(", ")}`);
+
+    if (nota) linhas.push(`-# ${nota}`);
+
+    return enviarV2(cartao({
+        cor,
+        itens: [{ secao: linhas.join("\n"), miniatura: dados.icone }]
+    }));
+}
+
+// ---------- painel de status (mensagem que se atualiza) ----------
+
+async function atualizarPainel(client, guildId) {
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT * FROM minecraft_servidor WHERE guild_id = ?", [String(guildId)]);
+    const cfg = l[0];
+
+    if (!cfg?.ip || !cfg.canal_status) return false;
+
+    const canal = await client.channels.fetch(cfg.canal_status).catch(() => null);
+
+    if (!ehCanalDeTexto(canal)) return false;
+
+    let dados;
+
+    try {
+        dados = await consultar(cfg.ip);
+    } catch {
+        return false; // API fora do ar: mantém a mensagem como está
+    }
+
+    const hora = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+    const conteudo = cartaoStatus(dados, `Atualizado às ${hora} (a cada 5 minutos)`);
+
+    if (cfg.msg_status) {
+        const msg = await canal.messages.fetch(cfg.msg_status).catch(() => null);
+
+        if (msg) {
+            await msg.edit(conteudo).catch(() => { });
+
+            return true;
+        }
+    }
+
+    const nova = await canal.send(conteudo).catch(() => null);
+
+    if (nova) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = ? WHERE guild_id = ?", [nova.id, String(guildId)]);
+
+    return !!nova;
+}
+
+async function varrerPaineis(client) {
+    try {
+        await prepararTabela();
+
+        const [linhas] = await mysqlPool.query(
+            "SELECT guild_id FROM minecraft_servidor WHERE ip IS NOT NULL AND canal_status IS NOT NULL"
+        );
+
+        for (const l of linhas) {
+            if (!client.guilds.cache.has(l.guild_id)) continue;
+
+            await atualizarPainel(client, l.guild_id).catch(() => { });
+            await new Promise(r => setTimeout(r, 1500));
+        }
+    } catch (e) {
+        console.error("❌ Painel do Minecraft:", e.message);
+    }
+}
+
+function iniciar(client) {
+    setTimeout(() => varrerPaineis(client), 30 * 1000);
+    setInterval(() => varrerPaineis(client), INTERVALO_PAINEL_MS);
+}
+
+// ---------- log de eventos (vem do plugin) ----------
+
+const janelas = new Map(); // guild_id -> { inicio, qtd }
+
+function dentroDoLimite(guildId, agora = Date.now()) {
+    const j = janelas.get(guildId);
+
+    if (!j || agora - j.inicio > JANELA_EVENTOS_MS) {
+        janelas.set(guildId, { inicio: agora, qtd: 1 });
+
+        return true;
+    }
+
+    j.qtd++;
+
+    return j.qtd <= LIMITE_EVENTOS;
+}
+
+function limpar(texto, max) {
+    return escapar(String(texto ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max));
+}
+
+function montarLinha(tipo, jogador, texto) {
+    const j = jogador ? `**${limpar(jogador, 32)}**` : "";
+    const t = limpar(texto, 300);
+
+    switch (tipo) {
+        case "entrada": return `🟢 ${j} entrou no servidor.`;
+        case "saida": return `🔴 ${j} saiu do servidor.`;
+        case "chat": return t ? `💬 ${j}: ${t}` : null;
+        case "morte": return `💀 ${t || `${j} morreu.`}`;
+        case "conquista": return `🏆 ${j} conquistou **${t || "uma conquista"}**.`;
+        case "inicio": return "✅ **Servidor iniciado!**";
+        case "parada": return "⛔ **Servidor parou.**";
+        default: return null;
+    }
+}
+
+async function registrarEvento(client, token, corpo) {
+    if (!/^mc_[a-f0-9]{48}$/.test(String(token || ""))) return { status: 401, erro: "Token inválido." };
+
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT * FROM minecraft_servidor WHERE token_hash = ?", [hashToken(token)]);
+    const cfg = l[0];
+
+    if (!cfg) return { status: 401, erro: "Token inválido." };
+
+    const tipo = String(corpo?.tipo || "");
+
+    if (!EVENTOS[tipo]) return { status: 400, erro: "Tipo de evento inválido." };
+
+    const eventos = lerEventos(cfg.eventos);
+
+    if (!eventos[tipo] || !cfg.canal_log) return { status: 200, ignorado: true };
+
+    if (!dentroDoLimite(cfg.guild_id)) return { status: 429, erro: "Muitos eventos. Tente de novo em instantes." };
+
+    const linha = montarLinha(tipo, corpo?.jogador, corpo?.texto);
+
+    if (!linha) return { status: 400, erro: "Evento sem conteúdo." };
+
+    const canal = await client.channels.fetch(cfg.canal_log).catch(() => null);
+
+    if (!ehCanalDeTexto(canal)) return { status: 409, erro: "O canal de log não existe mais." };
+
+    await canal.send({ content: linha, allowedMentions: { parse: [] } }).catch(() => { });
+
+    return { status: 200, ok: true };
+}
+
+// ---------- skin / uuid ----------
+
+async function perfilJogador(nick) {
+    const n = String(nick || "").trim();
+
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) return { erro: "Nick inválido (3 a 16 letras, números ou _)." };
+
+    const d = await rede.json(`https://api.mojang.com/users/profiles/minecraft/${encodeURIComponent(n)}`);
+
+    if (!d?.id) return { erro: "Não encontrei esse jogador (só contas Java)." };
+
+    const uuid = d.id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+
+    return {
+        nome: d.name,
+        uuid,
+        corpo: `https://mc-heads.net/body/${d.id}/right`,
+        cabeca: `https://mc-heads.net/avatar/${d.id}/128`,
+        skin: `https://mc-heads.net/skin/${d.id}`
+    };
+}
+
+module.exports = {
+    EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
+    registrarEvento, perfilJogador, iniciar, ipValido, escapar,
+    _teste: { rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
+};

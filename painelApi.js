@@ -25,6 +25,7 @@ const { PermissionFlagsBits, ChannelType } = require("discord.js");
 
 const configServidor = require("./configServidor.js");
 const diamantes = require("./diamantes.js");
+const minecraft = require("./minecraft.js");
 const painelDaily = require("./painelDaily.js");
 const painelMensagens = require("./painelMensagens.js");
 const painelTickets = require("./painelTickets.js");
@@ -561,6 +562,52 @@ function tratar(req, res) {
         }
 
         if (req.method === "GET" && caminho === "/api/guilds") return listarServidores(req, res);
+
+        // Plugin do Minecraft -> bot (autenticado por token do servidor, não por login)
+        if (caminho === "/api/minecraft/evento" && req.method === "POST") {
+            const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const corpo = await lerCorpo(req, 8 * 1024);
+            const r = await minecraft.registrarEvento(client, token, corpo);
+
+            if (r.erro) return json(res, r.status, { erro: r.erro });
+
+            return json(res, 200, { ok: true, ignorado: !!r.ignorado });
+        }
+
+        const mcRota = caminho.match(/^\/api\/guilds\/(\d+)\/minecraft(\/token)?$/);
+
+        if (mcRota) {
+            const guild = await guildAutorizada(req, res, mcRota[1]);
+
+            if (!guild) return;
+
+            if (mcRota[2]) {
+                if (req.method === "POST") return json(res, 200, { token: await minecraft.gerarToken(guild.id) });
+
+                if (req.method === "DELETE") {
+                    await minecraft.removerToken(guild.id);
+
+                    return json(res, 200, { ok: true });
+                }
+
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            if (req.method === "PUT") {
+                const corpo = await lerCorpo(req);
+                const r = await minecraft.salvar(guild, corpo || {});
+
+                if (r.erro) return json(res, 400, r);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, {
+                config: await minecraft.ler(guild.id),
+                eventos: minecraft.EVENTOS,
+                canais: canaisDeTexto(guild)
+            });
+        }
 
         if (caminho === "/api/daily" && req.method === "GET") {
             const s = usuarioDaRequisicao(req);

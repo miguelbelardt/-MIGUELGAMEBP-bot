@@ -2538,6 +2538,7 @@ client.once(
 
         // Cor do cargo do bot: pinta de roxo só quando entra em um servidor novo
         require("./corCargoBot.js").iniciar(client);
+        require("./minecraft.js").iniciar(client);
 
         // =================================================
         // 🎉 SISTEMA AUTOMÁTICO DOS SORTEIOS
