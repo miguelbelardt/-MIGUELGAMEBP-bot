@@ -2839,7 +2839,7 @@ async function secaoMinecraft(id, alvo) {
       gerar.textContent = "🔄 Gerar novo token";
       caixaToken.replaceChildren(
         el("div", { class: "aviso" }, "Copie agora: este token não aparece de novo."),
-        el("input", { type: "text", readonly: "true", value: r.token, "aria-label": "Token", onclick: e => e.target.select() }));
+        el("input", { type: "text", readonly: "true", value: r.token, "aria-label": "Token", style: "width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo2);color:var(--texto);font:inherit", onclick: e => e.target.select() }));
     } catch (e) {
       aviso(e.message, true);
     }
@@ -2870,10 +2870,10 @@ async function secaoMinecraft(id, alvo) {
     el("div", { class: "acoes" }, salvar),
     el("h3", {}, "⬇️ Plugin do log"),
     el("p", { class: "legenda" }, "Baixe o plugin (Paper/Spigot 1.21), coloque na pasta plugins do seu servidor de Minecraft e ligue o servidor uma vez. Depois gere o token abaixo, cole em plugins/ZylvekaiLog/config.yml e reinicie."),
-    el("div", { class: "acoes" }, el("a", { class: "botao botao-pequeno", href: "https://github.com/miguelbelardt/zylvekai-log-plugin/releases/latest/download/ZylvekaiLog.jar", rel: "noopener" }, "⬇️ Baixar ZylvekaiLog.jar")),
+    el("div", { class: "acoes-cartao", style: "margin-bottom:16px" }, el("a", { class: "botao botao-pequeno", href: "https://github.com/miguelbelardt/zylvekai-log-plugin/releases/latest/download/ZylvekaiLog.jar", rel: "noopener" }, "⬇️ Baixar ZylvekaiLog.jar")),
     el("h3", {}, "🔑 Token do plugin"),
     el("p", { class: "legenda" }, `O plugin envia os eventos para ${API}/api/minecraft/evento usando este token. Guarde-o em segredo: quem tiver o token consegue postar no seu canal de log.`),
-    el("div", { class: "acoes" }, gerar, ...(c.temToken ? [revogar] : [])),
+    el("div", { class: "acoes-cartao", style: "margin-bottom:12px" }, gerar, ...(c.temToken ? [revogar] : [])),
     caixaToken);
 }
 
