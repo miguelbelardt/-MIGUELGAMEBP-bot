@@ -579,11 +579,35 @@ async function criarComponentesPagina(
                 botao.estilo || "PRIMARY"
             ).toUpperCase();
 
+        // Botão sem ID válido no banco (criado por outro caminho): gera um e salva,
+        // senão o clique cai em "Esse botão não está mais disponível".
+        let idDoBotao =
+            String(botao.custom_id || "");
+
+        if (
+            !idDoBotao.startsWith("registro_botao_") ||
+            idDoBotao.startsWith("registro_botao_painel_")
+        ) {
+            idDoBotao =
+                `registro_botao_${guildId}_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
+
+            try {
+                await pool.query(
+                    "UPDATE registro_botoes SET custom_id = $1 WHERE id = $2",
+                    [idDoBotao, botao.id]
+                );
+            } catch (erro) {
+                console.error(
+                    "⚠️ Não consegui salvar o ID do botão de registro:",
+                    erro.message
+                );
+            }
+        }
+
         const button =
             new ButtonBuilder()
                 .setCustomId(
-                    botao.custom_id ||
-                    `registro_botao_${botao.id}`
+                    idDoBotao
                 )
                 .setLabel(
                     String(
@@ -3160,11 +3184,44 @@ async function processarBotaoRegistro(
             [customId]
         );
 
-    const botao =
+    let botao =
         resultado.rows &&
         resultado.rows[0];
 
+    // Mensagens antigas: botão com ID "registro_botao_<número>"
     if (!botao) {
+        const antigo =
+            customId.match(/^registro_botao_(\d+)$/);
+
+        if (antigo) {
+            const tentativa =
+                await pool.query(
+                    `
+                    SELECT
+                        b.*,
+                        p.guild_id,
+                        p.pagina,
+                        p.id AS pagina_id
+                    FROM registro_botoes b
+                    INNER JOIN registro_paginas p
+                        ON p.id = b.pagina_id
+                    WHERE b.id = $1
+                    LIMIT 1
+                    `,
+                    [antigo[1]]
+                );
+
+            botao =
+                tentativa.rows &&
+                tentativa.rows[0];
+        }
+    }
+
+    if (!botao) {
+        console.warn(
+            `⚠️ Botão de registro não encontrado no banco: ${customId}`
+        );
+
         return interaction.reply({
             content:
                 `${EMOJIS.erro} Esse botão não está mais disponível.`,

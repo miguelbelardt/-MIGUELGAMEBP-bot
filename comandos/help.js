@@ -79,6 +79,15 @@ const SECOES = [
         }
     },
     {
+        id: "minecraft",
+        nome: "Minecraft",
+        emoji: "⛏️",
+        resumo: "Status de servidor e skins",
+        comandos: {
+            minecraft: "Status de um servidor de Minecraft e skin/UUID de jogadores."
+        }
+    },
+    {
         id: "economia",
         nome: "Moedas e XP",
         emoji: "💎",
