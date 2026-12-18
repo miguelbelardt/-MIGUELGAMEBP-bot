@@ -9,10 +9,11 @@
 //   no canal de log. Precisa de plugin, então não funciona no Aternos sem plugins.
 
 const crypto = require("crypto");
-const { ChannelType } = require("discord.js");
+const { ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const { mysqlPool } = require("./database/database.js");
 const { cartao, enviarV2 } = require("./v2.js");
 
+const MAX_LINKS = 5;
 const INTERVALO_PAINEL_MS = 5 * 60 * 1000;
 const CACHE_STATUS_MS = 60 * 1000;
 const LIMITE_EVENTOS = 20;          // por servidor do Discord...
@@ -47,10 +48,54 @@ function prepararTabela() {
                 eventos TEXT NULL,
                 INDEX idx_token (token_hash)
             )
-        `).catch(e => { tabelaPronta = null; throw e; });
+        `).then(async () => {
+            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL"]) {
+                try {
+                    await mysqlPool.query(`ALTER TABLE minecraft_servidor ADD COLUMN ${coluna}`);
+                } catch (e) {
+                    if (e && e.errno !== 1060) throw e; // 1060 = coluna já existe
+                }
+            }
+        }).catch(e => { tabelaPronta = null; throw e; });
     }
 
     return tabelaPronta;
+}
+
+function lerLinks(texto) {
+    try {
+        const v = JSON.parse(texto || "[]");
+
+        return Array.isArray(v) ? v.filter(l => l && l.rotulo && l.url).slice(0, MAX_LINKS) : [];
+    } catch {
+        return [];
+    }
+}
+
+// links dos botões do painel: só https, rótulo curto
+function validarLinks(entrada) {
+    if (!Array.isArray(entrada)) return { links: [] };
+
+    const links = [];
+
+    for (const l of entrada.slice(0, MAX_LINKS)) {
+        const rotulo = String(l?.rotulo || "").replace(/\s+/g, " ").trim();
+        const bruto = String(l?.url || "").trim();
+
+        if (!rotulo && !bruto) continue;
+
+        let u;
+
+        try { u = new URL(bruto); } catch { return { erro: `Link inválido: "${bruto}". Use um endereço completo, começando com https://` }; }
+
+        if (u.protocol !== "https:") return { erro: "Os links precisam começar com https://" };
+        if (!rotulo || rotulo.length > 30) return { erro: "Cada botão precisa de um nome de até 30 letras." };
+        if (u.toString().length > 300) return { erro: "Link muito longo." };
+
+        links.push({ rotulo, url: u.toString() });
+    }
+
+    return { links };
 }
 
 function lerEventos(texto) {
@@ -66,6 +111,8 @@ function lerEventos(texto) {
 function linhaParaConfig(l) {
     return {
         ip: l?.ip || "",
+        nome: l?.nome || "",
+        links: lerLinks(l?.links),
         canalStatus: l?.canal_status || "",
         canalLog: l?.canal_log || "",
         eventos: lerEventos(l?.eventos),
@@ -109,6 +156,14 @@ async function salvar(guild, corpo) {
 
     if (corpo.ip && !ip) return { erro: "IP inválido. Use algo como play.exemplo.com ou meuserver.aternos.me:25565." };
 
+    const nome = String(corpo.nome || "").replace(/\s+/g, " ").trim();
+
+    if (nome.length > 60) return { erro: "O nome do servidor pode ter até 60 letras." };
+
+    const vl = validarLinks(corpo.links);
+
+    if (vl.erro) return { erro: vl.erro };
+
     const canalStatus = corpo.canalStatus ? String(corpo.canalStatus) : "";
     const canalLog = corpo.canalLog ? String(corpo.canalLog) : "";
 
@@ -127,11 +182,12 @@ async function salvar(guild, corpo) {
     const manterMsg = antes && antes.canal_status === (canalStatus || null);
 
     await mysqlPool.query(
-        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE ip = VALUES(ip), canal_status = VALUES(canal_status),
-            canal_log = VALUES(canal_log), eventos = VALUES(eventos)`,
-        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos)]
+            canal_log = VALUES(canal_log), eventos = VALUES(eventos),
+            nome = VALUES(nome), links = VALUES(links)`,
+        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links)]
     );
 
     if (!manterMsg) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = NULL WHERE guild_id = ?", [guild.id]);
@@ -246,33 +302,43 @@ function escapar(texto) {
     return String(texto).replace(/[\\*_~`|>@#<]/g, m => "\\" + m);
 }
 
-function cartaoStatus(dados, nota = "") {
+function cartaoStatus(dados, opcoes = {}) {
     const estado = dados.estado || (dados.online ? "online" : "offline");
     const cor = { online: 0x57F287, offline: 0xED4245, iniciando: 0xFEE75C }[estado];
+    const rotuloEstado = { online: "Online", offline: "Offline", iniciando: "Ligando" }[estado];
+    const emojiEstado = { online: "🟢", offline: "🔴", iniciando: "🟡" }[estado];
+    const nome = opcoes.nome ? ` — ${escapar(opcoes.nome)}` : "";
+    const bloco = v => "```\n" + String(v).replace(/`/g, "'") + "\n```";
 
-    const linhas = [`### ⛏️ ${escapar(dados.ip)}`];
+    const campos = [
+        `**👥 Jogadores online**\n${bloco(estado === "online" ? `${dados.jogadores}/${dados.max}` : "0/0")}`,
+        `**🌐 IP do servidor**\n${bloco(dados.ip)}`,
+        `**🔧 Versão**\n${bloco(dados.versao || "—")}`,
+        `**📶 Status**\n${bloco(rotuloEstado)}`
+    ];
 
-    if (estado === "online") {
-        linhas.push(
-            `🟢 **Online**  ·  👥 **${dados.jogadores}/${dados.max}** jogadores` +
-            (dados.versao ? `  ·  🧩 ${escapar(dados.versao)}` : "")
-        );
-
-        if (dados.motd) linhas.push(`> ${escapar(dados.motd).replace(/\n/g, "\n> ")}`);
-
-        if (dados.lista.length) linhas.push(`**Jogando agora:** ${dados.lista.map(escapar).join(", ")}`);
-    } else if (estado === "iniciando") {
-        linhas.push("🟡 **Ligando…**\nO servidor está iniciando. Aguarde alguns instantes.");
-    } else {
-        linhas.push("🔴 **Offline**\nO servidor está desligado no momento.");
+    if (estado === "online" && dados.lista.length) {
+        campos.push(`**🎮 Jogando agora**\n${dados.lista.map(escapar).join(", ")}`);
     }
 
-    if (nota) linhas.push(`-# ${nota}`);
+    if (estado === "online" && dados.motd) campos.push(`> ${escapar(dados.motd).replace(/\n/g, "\n> ")}`);
 
-    return enviarV2(cartao({
-        cor,
-        itens: [{ secao: linhas.join("\n"), miniatura: dados.icone }]
-    }));
+    const itens = [
+        { secao: `### ${emojiEstado} Servidor ${rotuloEstado}${nome}`, miniatura: dados.icone },
+        "---",
+        campos.join("\n\n"),
+        `✨ Última atualização: <t:${Math.floor((opcoes.atualizadoEm || Date.now()) / 1000)}:R>`
+    ];
+
+    const links = (opcoes.links || []).slice(0, MAX_LINKS);
+
+    if (links.length) {
+        itens.push("---", new ActionRowBuilder().addComponents(
+            links.map(l => new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(l.rotulo).setURL(l.url))
+        ));
+    }
+
+    return enviarV2(cartao({ cor, itens }));
 }
 
 // ---------- painel de status (mensagem que se atualiza) ----------
@@ -297,8 +363,7 @@ async function atualizarPainel(client, guildId) {
         return false; // API fora do ar: mantém a mensagem como está
     }
 
-    const hora = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
-    const conteudo = cartaoStatus(dados, `Atualizado às ${hora} (a cada 5 minutos)`);
+    const conteudo = cartaoStatus(dados, { nome: cfg.nome, links: lerLinks(cfg.links), atualizadoEm: Date.now() });
 
     if (cfg.msg_status) {
         const msg = await canal.messages.fetch(cfg.msg_status).catch(() => null);
