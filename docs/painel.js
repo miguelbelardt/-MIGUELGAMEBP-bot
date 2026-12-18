@@ -3001,7 +3001,7 @@ async function secaoComandos(id, alvo) {
         permitidos.bloco,
         bloqueados.bloco,
         el("p", { class: "legenda" }, "Sem nada marcado, todo mundo usa. Cargo bloqueado nunca usa. O dono e quem tem Administrador sempre podem usar. Com \"só staff\" e/ou cargos permitidos, só esses usam."),
-        el("div", { class: "acoes" }, salvar, cancelar))
+        el("div", { class: "acoes-cartao", style: "margin-top:12px" }, salvar, cancelar))
     );
   }
 

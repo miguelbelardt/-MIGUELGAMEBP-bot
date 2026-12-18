@@ -367,3 +367,7 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .secao .cartao-embed.bloco .opcao{flex-wrap:wrap;gap:10px;min-width:0}
 .secao .cartao-embed.bloco .opcao .txt{min-width:0;flex:1 1 180px;overflow-wrap:anywhere}
 .secao .cartao-embed.bloco .botoes-linha{flex-wrap:wrap;align-items:center;gap:8px}
+
+/* barra de salvar fixa: fundo para não "boiar" por cima do texto */
+.secao .acoes{padding:10px 0;background:linear-gradient(to bottom,transparent,var(--fundo) 45%);z-index:5}
+.secao .acoes-cartao{margin-top:12px}
