@@ -2797,6 +2797,23 @@ async function secaoMinecraft(id, alvo) {
   };
 
   const ip = el("input", { type: "text", maxlength: "120", placeholder: "play.exemplo.com ou meuserver.aternos.me", value: c.ip });
+  const nome = el("input", { type: "text", maxlength: "60", placeholder: "Ex.: KaizenMC", value: c.nome || "" });
+  const linhasLinks = [];
+  const listaLinks = el("div", {});
+  const novaLinha = (l = {}) => {
+    const rotulo = el("input", { type: "text", maxlength: "30", placeholder: "Nome do botão (ex.: Loja)", value: l.rotulo || "" });
+    const url = el("input", { type: "url", placeholder: "https://…", value: l.url || "" });
+    const tirar = el("button", { class: "botao botao-claro botao-pequeno", type: "button" }, "✖");
+    const linha = el("div", { class: "linha-par" }, rotulo, url, tirar);
+    const registro = { rotulo, url, linha };
+
+    tirar.addEventListener("click", () => { linha.remove(); linhasLinks.splice(linhasLinks.indexOf(registro), 1); });
+    linhasLinks.push(registro);
+    listaLinks.append(linha);
+  };
+  (c.links || []).forEach(novaLinha);
+  const maisLink = el("button", { class: "botao botao-claro botao-pequeno", type: "button" }, "➕ Adicionar botão");
+  maisLink.addEventListener("click", () => { if (linhasLinks.length >= 5) return aviso("No máximo 5 botões.", true); novaLinha(); });
   const canalStatus = seletor(c.canalStatus);
   const canalLog = seletor(c.canalLog);
 
@@ -2815,7 +2832,7 @@ async function secaoMinecraft(id, alvo) {
     try {
       const eventos = Object.fromEntries(caixas.map(l => { const i = l.querySelector("input"); return [i.value, i.checked]; }));
 
-      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), canalStatus: canalStatus.value, canalLog: canalLog.value, eventos }) });
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, eventos }) });
       aviso("Salvo ✓");
     } catch (e) {
       aviso(e.message, true);
@@ -2862,6 +2879,8 @@ async function secaoMinecraft(id, alvo) {
     el("p", { class: "legenda" }, "Mostre o status do seu servidor e receba o log dos jogadores no Discord. O comando /minecraft status também usa o IP padrão daqui."),
     el("h3", {}, "📡 Status do servidor"),
     campo("IP do servidor", ip, "Java. Funciona com servidores públicos, inclusive Aternos."),
+    campo("Nome do servidor (opcional)", nome, "Aparece no título do painel."),
+    el("div", { class: "campo" }, el("b", {}, "Botões com links (opcional)"), listaLinks, maisLink, el("span", {}, "Até 5 botões embaixo do painel (loja, Instagram, TikTok…). Só links https.")),
     campo("Canal do painel de status", canalStatus, "O bot mantém uma mensagem aqui, atualizada a cada 5 minutos."),
     el("h3", {}, "📜 Log do servidor (precisa de plugin)"),
     el("p", { class: "legenda" }, "O log vem de um plugin instalado no servidor de Minecraft (Paper/Spigot 1.21+), que envia os eventos para o bot. No Aternos, use o botão de enviar (seta para cima) na página Plugins."),
