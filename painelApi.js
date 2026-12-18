@@ -1060,7 +1060,9 @@ function tratar(req, res) {
 
             if (!guild) return;
 
-            const r = await corCargoBot.aplicar(guild);
+            const corpo = await lerCorpo(req).catch(() => null);
+            const campo = corpo?.campo === "nome" ? "nome" : "cor";
+            const r = campo === "nome" ? await corCargoBot.aplicarNome(guild) : await corCargoBot.aplicar(guild);
 
             if (r?.erro) return json(res, 400, r);
 

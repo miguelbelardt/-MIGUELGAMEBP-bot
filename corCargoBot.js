@@ -30,6 +30,28 @@ async function aplicar(guild) {
     return { ok: true };
 }
 
+// Volta o nome do cargo do bot para o nome original do bot (é assim que o Discord cria o cargo).
+async function aplicarNome(guild) {
+    const membro = guild.members.me || await guild.members.fetchMe().catch(() => null);
+    const cargo = membro?.roles?.botRole;
+
+    if (!cargo) return { erro: "Não encontrei o cargo do bot neste servidor." };
+
+    const nome = guild.client.user.username;
+
+    if (cargo.name === nome) return { ok: true };
+
+    try {
+        await cargo.edit({ name: nome, reason: "Nome padrão do cargo do bot" });
+    } catch (e) {
+        const motivo = String(e?.rawError?.message || e?.message || "").slice(0, 120);
+
+        return { erro: "O Discord não deixou o bot mudar o nome do próprio cargo" + (motivo ? `: ${motivo}` : ".") + " (ele precisa da permissão Gerenciar Cargos)." };
+    }
+
+    return { ok: true };
+}
+
 function iniciar(client) {
     client.on(Events.GuildCreate, guild => {
         // ignora o "carregamento" de servidores antigos: só vale para entrada nova
@@ -41,4 +63,4 @@ function iniciar(client) {
     });
 }
 
-module.exports = { aplicar, iniciar, COR_PADRAO };
+module.exports = { aplicar, aplicarNome, iniciar, COR_PADRAO };
