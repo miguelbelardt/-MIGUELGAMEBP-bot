@@ -378,24 +378,30 @@ async function secaoGeral(id, cfg, alvo) {
     });
   }).catch(() => linhaAvisos.remove());
 
-  const redefinirCor = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🎨 Redefinir cor");
+  const botaoCargo = (texto, campo, ok) => {
+    const b = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, texto);
 
-  redefinirCor.addEventListener("click", async () => {
-    redefinirCor.disabled = true;
+    b.addEventListener("click", async () => {
+      b.disabled = true;
 
-    try {
-      await chamar(`/api/guilds/${id}/cargo-bot/redefinir`, { method: "POST" });
-      aviso("Cor do cargo do bot redefinida ✓");
-    } catch (e) {
-      aviso(e.message, true);
-    } finally {
-      redefinirCor.disabled = false;
-    }
-  });
+      try {
+        await chamar(`/api/guilds/${id}/cargo-bot/redefinir`, { method: "POST", body: JSON.stringify({ campo }) });
+        aviso(ok);
+      } catch (e) {
+        aviso(e.message, true);
+      } finally {
+        b.disabled = false;
+      }
+    });
+
+    return b;
+  };
 
   const linhaCor = el("div", { class: "opcao" },
-    el("div", { class: "txt" }, el("b", {}, "🎨 Cor do cargo do bot"), el("span", {}, "O bot pinta o cargo dele de roxo só quando entra no servidor e nunca mais muda sozinho. Você pode trocar a cor nas configurações do Discord; este botão volta para o roxo padrão.")),
-    redefinirCor
+    el("div", { class: "txt" }, el("b", {}, "🎨 Cargo do bot"), el("span", {}, "O bot pinta o cargo dele de roxo só quando entra no servidor e nunca mais muda sozinho. Você pode trocar a cor e o nome nas configurações do Discord; estes botões voltam para o roxo padrão e para o nome original do bot.")),
+    el("div", { class: "botoes-linha" },
+      botaoCargo("🎨 Redefinir cor", "cor", "Cor do cargo do bot redefinida ✓"),
+      botaoCargo("🏷️ Redefinir nome", "nome", "Nome do cargo do bot redefinido ✓"))
   );
 
   // prefixo do servidor (Premium)
