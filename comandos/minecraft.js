@@ -5,16 +5,20 @@ const { cartao, enviarV2 } = require("../v2.js");
 const mc = require("../minecraft.js");
 
 async function status(guildId, ipDigitado) {
-    let ip = ipDigitado ? mc.ipValido(ipDigitado) : null;
+    const digitado = ipDigitado ? mc.ipValido(ipDigitado) : null;
 
-    if (ipDigitado && !ip) return { content: `${emojis.erro} IP inválido. Exemplo: \`play.exemplo.com\`.` };
+    if (ipDigitado && !digitado) return { content: `${emojis.erro} IP inválido. Exemplo: \`play.exemplo.com\`.` };
 
-    if (!ip && guildId) ip = (await mc.ler(guildId)).ip || null;
+    const cfg = guildId ? await mc.ler(guildId).catch(() => null) : null;
+    const ip = digitado || cfg?.ip || null;
 
     if (!ip) return { content: `${emojis.erro} Informe o IP: \`/minecraft status ip:play.exemplo.com\`. (Quem gerencia o servidor pode salvar um IP padrão no painel do site.)` };
 
+    // nome e botões do painel só aparecem para o IP configurado
+    const opcoes = cfg && ip === cfg.ip ? { nome: cfg.nome, links: cfg.links } : {};
+
     try {
-        return mc.cartaoStatus(await mc.consultar(ip));
+        return mc.cartaoStatus(await mc.consultar(ip), opcoes);
     } catch {
         return { content: `${emojis.erro} Não consegui consultar esse servidor agora. Tente de novo em instantes.` };
     }
