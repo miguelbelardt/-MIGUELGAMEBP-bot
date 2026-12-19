@@ -2807,6 +2807,11 @@ client.on(
             );
         }
 
+        // chat de duas vias: mensagens do canal do log vão para o jogo
+        try {
+            require("./minecraft.js").aoMensagem(message);
+        } catch { /* sem problema */ }
+
         if (
             message.author.bot
         ) {

@@ -49,7 +49,7 @@ function prepararTabela() {
                 INDEX idx_token (token_hash)
             )
         `).then(async () => {
-            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL"]) {
+            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0"]) {
                 try {
                     await mysqlPool.query(`ALTER TABLE minecraft_servidor ADD COLUMN ${coluna}`);
                 } catch (e) {
@@ -115,6 +115,8 @@ function linhaParaConfig(l) {
         links: lerLinks(l?.links),
         canalStatus: l?.canal_status || "",
         canalLog: l?.canal_log || "",
+        ponte: !!l?.ponte,
+        pluginVisto: l?.guild_id ? (vistoEm.get(l.guild_id) || 0) : 0,
         eventos: lerEventos(l?.eventos),
         temToken: !!l?.token_hash
     };
@@ -164,12 +166,15 @@ async function salvar(guild, corpo) {
 
     if (vl.erro) return { erro: vl.erro };
 
+    const ponte = !!corpo.ponte;
     const canalStatus = corpo.canalStatus ? String(corpo.canalStatus) : "";
     const canalLog = corpo.canalLog ? String(corpo.canalLog) : "";
 
     for (const id of [canalStatus, canalLog]) {
         if (id && !ehCanalDeTexto(guild.channels.cache.get(id))) return { erro: "Canal inválido." };
     }
+
+    if (ponte && !canalLog) return { erro: "Escolha o canal do log para usar o chat de duas vias (é nele que as mensagens são lidas)." };
 
     if (canalStatus && !ip) return { erro: "Informe o IP do servidor para usar o painel de status." };
 
@@ -182,15 +187,18 @@ async function salvar(guild, corpo) {
     const manterMsg = antes && antes.canal_status === (canalStatus || null);
 
     await mysqlPool.query(
-        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links, ponte)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE ip = VALUES(ip), canal_status = VALUES(canal_status),
             canal_log = VALUES(canal_log), eventos = VALUES(eventos),
-            nome = VALUES(nome), links = VALUES(links)`,
-        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links)]
+            nome = VALUES(nome), links = VALUES(links), ponte = VALUES(ponte)`,
+        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links), ponte ? 1 : 0]
     );
 
     if (!manterMsg) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = NULL WHERE guild_id = ?", [guild.id]);
+
+    if (ponte && canalLog) canaisPonte.set(canalLog, guild.id);
+    for (const [canal, g] of canaisPonte) if (g === guild.id && (!ponte || canal !== canalLog)) canaisPonte.delete(canal);
 
     atualizarPainel(guild.client, guild.id).catch(() => { });
 
@@ -402,8 +410,77 @@ async function varrerPaineis(client) {
 }
 
 function iniciar(client) {
+    carregarPontes().catch(e => console.error("❌ Chat de duas vias do Minecraft:", e.message));
     setTimeout(() => varrerPaineis(client), 30 * 1000);
     setInterval(() => varrerPaineis(client), INTERVALO_PAINEL_MS);
+}
+
+// ---------- chat de duas vias (Discord -> Minecraft) ----------
+// O plugin pergunta ao bot, a cada poucos segundos, se há mensagens novas do Discord.
+
+const canaisPonte = new Map();   // id do canal -> id do servidor
+const filas = new Map();         // id do servidor -> [{ autor, texto, em }]
+const vistoEm = new Map();       // id do servidor -> última vez que o plugin falou com o bot
+const MAX_FILA = 50;
+const VALIDADE_MENSAGEM_MS = 2 * 60 * 1000;
+
+async function carregarPontes() {
+    await prepararTabela();
+
+    const [linhas] = await mysqlPool.query("SELECT guild_id, canal_log FROM minecraft_servidor WHERE ponte = 1 AND canal_log IS NOT NULL");
+
+    canaisPonte.clear();
+    for (const l of linhas) canaisPonte.set(l.canal_log, l.guild_id);
+}
+
+// nada de códigos de cor (§), quebras de linha ou texto gigante indo para o jogo
+function paraJogo(texto, max) {
+    return String(texto ?? "").replace(/[\u0000-\u001f\u007f§]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function aoMensagem(message) {
+    const guildId = message.guild && canaisPonte.get(message.channelId);
+
+    if (!guildId || guildId !== message.guild.id || message.author?.bot || message.system) return;
+
+    let texto = paraJogo(message.cleanContent, 200);
+
+    if (message.attachments?.size) texto = (texto + " [anexo]").trim();
+
+    if (!texto) return;
+
+    const autor = paraJogo(message.member?.displayName || message.author.username, 32) || "Discord";
+    const fila = filas.get(guildId) || [];
+
+    fila.push({ autor, texto, em: Date.now() });
+
+    while (fila.length > MAX_FILA) fila.shift();
+
+    filas.set(guildId, fila);
+}
+
+// o plugin busca (e esvazia) a fila; devolve linhas "autor<TAB>texto"
+async function buscarMensagens(token) {
+    if (!/^mc_[a-f0-9]{48}$/.test(String(token || ""))) return { status: 401, erro: "Token inválido." };
+
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT guild_id, ponte FROM minecraft_servidor WHERE token_hash = ?", [hashToken(token)]);
+
+    if (!l[0]) return { status: 401, erro: "Token inválido." };
+
+    const guildId = l[0].guild_id;
+
+    vistoEm.set(guildId, Date.now());
+
+    if (!l[0].ponte) return { status: 200, linhas: [] };
+
+    const agora = Date.now();
+    const fila = (filas.get(guildId) || []).filter(m => agora - m.em < VALIDADE_MENSAGEM_MS);
+
+    filas.set(guildId, []);
+
+    return { status: 200, linhas: fila.map(m => `${m.autor}\t${m.texto}`) };
 }
 
 // ---------- log de eventos (vem do plugin) ----------
@@ -454,6 +531,8 @@ async function registrarEvento(client, token, corpo) {
 
     if (!cfg) return { status: 401, erro: "Token inválido." };
 
+    vistoEm.set(cfg.guild_id, Date.now());
+
     const tipo = String(corpo?.tipo || "");
 
     if (!EVENTOS[tipo]) return { status: 400, erro: "Tipo de evento inválido." };
@@ -501,6 +580,6 @@ async function perfilJogador(nick) {
 
 module.exports = {
     EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
-    registrarEvento, perfilJogador, iniciar, ipValido, escapar,
-    _teste: { rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
+    registrarEvento, buscarMensagens, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
+    _teste: { canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
 };

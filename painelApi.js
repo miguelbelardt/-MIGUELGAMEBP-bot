@@ -574,6 +574,17 @@ function tratar(req, res) {
             return json(res, 200, { ok: true, ignorado: !!r.ignorado });
         }
 
+        if (caminho === "/api/minecraft/mensagens" && req.method === "GET") {
+            const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const r = await minecraft.buscarMensagens(token);
+
+            if (r.erro) return json(res, r.status, { erro: r.erro });
+
+            res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+
+            return res.end(r.linhas.join("\n"));
+        }
+
         const mcRota = caminho.match(/^\/api\/guilds\/(\d+)\/minecraft(\/token)?$/);
 
         if (mcRota) {
