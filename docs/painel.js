@@ -2830,6 +2830,9 @@ async function secaoMinecraft(id, alvo) {
     return el("label", { class: "legenda", style: "display:block" }, i, " " + nome);
   });
 
+  const ponte = el("input", { type: "checkbox" });
+  ponte.checked = !!c.ponte;
+
   const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
 
   salvar.addEventListener("click", async () => {
@@ -2838,7 +2841,7 @@ async function secaoMinecraft(id, alvo) {
     try {
       const eventos = Object.fromEntries(caixas.map(l => { const i = l.querySelector("input"); return [i.value, i.checked]; }));
 
-      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, eventos }) });
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, ponte: ponte.checked, eventos }) });
       aviso("Salvo ✓");
     } catch (e) {
       aviso(e.message, true);
@@ -2892,6 +2895,8 @@ async function secaoMinecraft(id, alvo) {
     el("p", { class: "legenda" }, "O log vem de um plugin instalado no servidor de Minecraft (Paper/Spigot 1.21+), que envia os eventos para o bot. No Aternos, use o botão de enviar (seta para cima) na página Plugins."),
     campo("Canal do log", canalLog),
     el("div", { class: "campo" }, el("b", {}, "Eventos que aparecem no log"), ...caixas),
+    el("label", { class: "legenda", style: "display:block" }, ponte, " 🔁 Chat de duas vias: o que as pessoas escrevem no canal do log aparece no chat do jogo (como [Discord] nome: texto)."),
+    el("p", { class: "legenda" }, c.pluginVisto && Date.now() - c.pluginVisto < 60000 ? "🟢 Plugin conectado agora." : "⚪ O plugin ainda não falou com o bot (ou está desligado)."),
     el("div", { class: "acoes" }, salvar),
     el("h3", {}, "⬇️ Plugin do log"),
     el("p", { class: "legenda" }, "Baixe o plugin (Paper/Spigot 1.21), coloque na pasta plugins do seu servidor de Minecraft e ligue o servidor uma vez. Depois gere o token abaixo, cole em plugins/ZylvekaiLog/config.yml e reinicie."),
