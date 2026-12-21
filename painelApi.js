@@ -585,6 +585,18 @@ function tratar(req, res) {
             return res.end(r.linhas.join("\n"));
         }
 
+        if (caminho === "/api/minecraft/vincular" && req.method === "POST") {
+            const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const corpo = await lerCorpo(req, 2 * 1024);
+            const r = await minecraft.gerarCodigoVinculo(token, corpo);
+
+            if (r.erro) return json(res, r.status, { erro: r.erro });
+
+            res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+
+            return res.end(`${r.codigo}\t${r.minutos}`);
+        }
+
         const mcRota = caminho.match(/^\/api\/guilds\/(\d+)\/minecraft(\/token)?$/);
 
         if (mcRota) {
@@ -615,6 +627,11 @@ function tratar(req, res) {
 
             return json(res, 200, {
                 config: await minecraft.ler(guild.id),
+                vinculados: await minecraft.contarVinculos(guild.id),
+                cargos: [...guild.roles.cache.values()]
+                    .filter(c => c.id !== guild.id && !c.managed)
+                    .sort((a, b) => b.position - a.position)
+                    .map(c => ({ id: c.id, nome: c.name })),
                 eventos: minecraft.EVENTOS,
                 canais: canaisDeTexto(guild)
             });

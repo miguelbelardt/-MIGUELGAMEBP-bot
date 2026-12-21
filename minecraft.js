@@ -48,8 +48,18 @@ function prepararTabela() {
                 eventos TEXT NULL,
                 INDEX idx_token (token_hash)
             )
-        `).then(async () => {
-            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0"]) {
+        `).then(() => mysqlPool.query(`
+            CREATE TABLE IF NOT EXISTS minecraft_vinculos (
+                guild_id VARCHAR(30) NOT NULL,
+                user_id VARCHAR(30) NOT NULL,
+                uuid CHAR(32) NOT NULL,
+                nome VARCHAR(32) NOT NULL,
+                em BIGINT NOT NULL,
+                PRIMARY KEY (guild_id, user_id),
+                UNIQUE KEY uq_uuid (guild_id, uuid)
+            )
+        `)).then(async () => {
+            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0", "cargo_vinculo VARCHAR(30) NULL"]) {
                 try {
                     await mysqlPool.query(`ALTER TABLE minecraft_servidor ADD COLUMN ${coluna}`);
                 } catch (e) {
@@ -116,6 +126,7 @@ function linhaParaConfig(l) {
         canalStatus: l?.canal_status || "",
         canalLog: l?.canal_log || "",
         ponte: !!l?.ponte,
+        cargoVinculo: l?.cargo_vinculo || "",
         pluginVisto: l?.guild_id ? (vistoEm.get(l.guild_id) || 0) : 0,
         eventos: lerEventos(l?.eventos),
         temToken: !!l?.token_hash
@@ -167,6 +178,16 @@ async function salvar(guild, corpo) {
     if (vl.erro) return { erro: vl.erro };
 
     const ponte = !!corpo.ponte;
+    const cargoVinculo = corpo.cargoVinculo ? String(corpo.cargoVinculo) : "";
+
+    if (cargoVinculo) {
+        const cargo = guild.roles.cache.get(cargoVinculo);
+        const eu = guild.members.me;
+
+        if (!cargo || cargo.id === guild.id || cargo.managed) return { erro: "Cargo inválido." };
+        if (eu && cargo.position >= eu.roles.highest.position) return { erro: "Esse cargo está acima do cargo do bot. Suba o cargo do bot nas configurações do Discord para ele poder dar esse cargo." };
+    }
+
     const canalStatus = corpo.canalStatus ? String(corpo.canalStatus) : "";
     const canalLog = corpo.canalLog ? String(corpo.canalLog) : "";
 
@@ -187,12 +208,12 @@ async function salvar(guild, corpo) {
     const manterMsg = antes && antes.canal_status === (canalStatus || null);
 
     await mysqlPool.query(
-        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links, ponte)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links, ponte, cargo_vinculo)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE ip = VALUES(ip), canal_status = VALUES(canal_status),
             canal_log = VALUES(canal_log), eventos = VALUES(eventos),
-            nome = VALUES(nome), links = VALUES(links), ponte = VALUES(ponte)`,
-        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links), ponte ? 1 : 0]
+            nome = VALUES(nome), links = VALUES(links), ponte = VALUES(ponte), cargo_vinculo = VALUES(cargo_vinculo)`,
+        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links), ponte ? 1 : 0, cargoVinculo || null]
     );
 
     if (!manterMsg) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = NULL WHERE guild_id = ?", [guild.id]);
@@ -556,6 +577,139 @@ async function registrarEvento(client, token, corpo) {
     return { status: 200, ok: true };
 }
 
+// ---------- vincular conta (Minecraft <-> Discord) ----------
+// Quem começa é o JOGADOR, dentro do jogo (/vincular): o plugin pede um código ao bot.
+// Depois a pessoa usa /minecraft vincular codigo:XXXXXX no Discord. Assim só quem
+// realmente está jogando com aquele nick consegue vinculá-lo.
+
+const codigos = new Map(); // código -> { guildId, uuid, nome, expira }
+const VALIDADE_CODIGO_MS = 10 * 60 * 1000;
+const ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sem O/0/I/1
+const limiteCodigos = new Map();
+
+function novoCodigo() {
+    for (let t = 0; t < 20; t++) {
+        const c = Array.from(crypto.randomBytes(6), b => ALFABETO[b % ALFABETO.length]).join("");
+
+        if (!codigos.has(c)) return c;
+    }
+
+    return null;
+}
+
+function limparCodigosVencidos(agora = Date.now()) {
+    for (const [c, v] of codigos) if (v.expira <= agora) codigos.delete(c);
+}
+
+// chamado pelo plugin: devolve um código para aquele jogador
+async function gerarCodigoVinculo(token, corpo, agora = Date.now()) {
+    if (!/^mc_[a-f0-9]{48}$/.test(String(token || ""))) return { status: 401, erro: "Token inválido." };
+
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT guild_id FROM minecraft_servidor WHERE token_hash = ?", [hashToken(token)]);
+
+    if (!l[0]) return { status: 401, erro: "Token inválido." };
+
+    const guildId = l[0].guild_id;
+    const nome = String(corpo?.jogador || "").trim();
+    const uuid = String(corpo?.uuid || "").replace(/-/g, "").toLowerCase();
+
+    if (!/^[A-Za-z0-9_.]{1,32}$/.test(nome) || !/^[a-f0-9]{32}$/.test(uuid)) return { status: 400, erro: "Jogador inválido." };
+
+    const j = limiteCodigos.get(guildId);
+
+    if (!j || agora - j.inicio > 60 * 1000) limiteCodigos.set(guildId, { inicio: agora, qtd: 1 });
+    else if (++j.qtd > 30) return { status: 429, erro: "Muitos pedidos. Tente de novo em instantes." };
+
+    limparCodigosVencidos(agora);
+
+    // um código por jogador: o novo substitui o antigo
+    for (const [c, v] of codigos) if (v.guildId === guildId && v.uuid === uuid) codigos.delete(c);
+
+    const codigo = novoCodigo();
+
+    if (!codigo) return { status: 503, erro: "Tente de novo." };
+
+    codigos.set(codigo, { guildId, uuid, nome, expira: agora + VALIDADE_CODIGO_MS });
+
+    return { status: 200, codigo, minutos: VALIDADE_CODIGO_MS / 60000 };
+}
+
+async function vincular(guild, userId, codigoDigitado, agora = Date.now()) {
+    await prepararTabela();
+    limparCodigosVencidos(agora);
+
+    const codigo = String(codigoDigitado || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const v = codigos.get(codigo);
+
+    if (!v || v.guildId !== guild.id) return { erro: "Código inválido ou vencido. No jogo, digite /vincular para gerar um novo." };
+
+    const [existente] = await mysqlPool.query("SELECT user_id FROM minecraft_vinculos WHERE guild_id = ? AND uuid = ?", [guild.id, v.uuid]);
+
+    if (existente[0] && existente[0].user_id !== String(userId)) return { erro: "Esse jogador já está vinculado a outra conta do Discord. Peça para ela usar /minecraft desvincular." };
+
+    await mysqlPool.query(
+        `INSERT INTO minecraft_vinculos (guild_id, user_id, uuid, nome, em) VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE uuid = VALUES(uuid), nome = VALUES(nome), em = VALUES(em)`,
+        [guild.id, String(userId), v.uuid, v.nome, agora]
+    );
+
+    codigos.delete(codigo);
+
+    // cargo de "vinculado" (opcional, escolhido no site)
+    let avisoCargo = "";
+    const cfg = await ler(guild.id);
+
+    if (cfg.cargoVinculo) {
+        try {
+            const membro = await guild.members.fetch(String(userId));
+
+            await membro.roles.add(cfg.cargoVinculo, "Conta do Minecraft vinculada");
+        } catch {
+            avisoCargo = "Não consegui dar o cargo de vinculado (o cargo do bot precisa estar acima dele).";
+        }
+    }
+
+    return { sucesso: true, nome: v.nome, avisoCargo };
+}
+
+async function desvincular(guild, userId) {
+    await prepararTabela();
+
+    const [r] = await mysqlPool.query("DELETE FROM minecraft_vinculos WHERE guild_id = ? AND user_id = ?", [guild.id, String(userId)]);
+
+    if (!r.affectedRows) return { erro: "Você não tem conta vinculada." };
+
+    const cfg = await ler(guild.id);
+
+    if (cfg.cargoVinculo) {
+        try {
+            const membro = await guild.members.fetch(String(userId));
+
+            await membro.roles.remove(cfg.cargoVinculo, "Conta do Minecraft desvinculada");
+        } catch { /* sem problema */ }
+    }
+
+    return { sucesso: true };
+}
+
+async function buscarVinculo(guildId, userId) {
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT nome, uuid, em FROM minecraft_vinculos WHERE guild_id = ? AND user_id = ?", [String(guildId), String(userId)]);
+
+    return l[0] ? { nome: l[0].nome, uuid: l[0].uuid, em: Number(l[0].em) } : null;
+}
+
+async function contarVinculos(guildId) {
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT COUNT(*) AS n FROM minecraft_vinculos WHERE guild_id = ?", [String(guildId)]);
+
+    return Number(l[0]?.n || 0);
+}
+
 // ---------- skin / uuid ----------
 
 async function perfilJogador(nick) {
@@ -580,6 +734,6 @@ async function perfilJogador(nick) {
 
 module.exports = {
     EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
-    registrarEvento, buscarMensagens, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
-    _teste: { canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
+    registrarEvento, buscarMensagens, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
+    _teste: { codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
 };
