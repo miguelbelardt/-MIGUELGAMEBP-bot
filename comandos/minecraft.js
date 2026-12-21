@@ -44,6 +44,39 @@ async function skin(nick) {
     }));
 }
 
+async function vincularConta(guild, userId, codigo) {
+    if (!guild) return { content: `${emojis.erro} Use este comando dentro de um servidor.` };
+
+    const r = await mc.vincular(guild, userId, codigo);
+
+    if (r.erro) return { content: `${emojis.erro} ${r.erro}` };
+
+    return { content: `${emojis.check} Pronto! Seu Discord foi vinculado ao jogador **${mc.escapar(r.nome)}**.${r.avisoCargo ? `\n⚠️ ${r.avisoCargo}` : ""}` };
+}
+
+async function desvincularConta(guild, userId) {
+    if (!guild) return { content: `${emojis.erro} Use este comando dentro de um servidor.` };
+
+    const r = await mc.desvincular(guild, userId);
+
+    return r.erro ? { content: `${emojis.erro} ${r.erro}` } : { content: `${emojis.check} Vínculo removido.` };
+}
+
+async function perfilVinculo(guild, usuario) {
+    if (!guild) return { content: `${emojis.erro} Use este comando dentro de um servidor.` };
+
+    const v = await mc.buscarVinculo(guild.id, usuario.id);
+
+    if (!v) return { content: `${emojis.erro} **${mc.escapar(usuario.username)}** não tem conta do Minecraft vinculada.` };
+
+    return enviarV2(cartao({
+        cor: 0x5BC8FF,
+        itens: [
+            { secao: `## ⛏️ ${mc.escapar(v.nome)}\nVinculado a **${mc.escapar(usuario.username)}**\n-# Desde <t:${Math.floor(v.em / 1000)}:D>`, miniatura: `https://mc-heads.net/avatar/${v.uuid}/128` }
+        ]
+    }));
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("minecraft")
@@ -55,17 +88,33 @@ module.exports = {
         .addSubcommand(s => s
             .setName("skin")
             .setDescription("Mostra a skin e o UUID de um jogador (Java).")
-            .addStringOption(o => o.setName("nick").setDescription("Nick do jogador").setRequired(true).setMaxLength(16))),
+            .addStringOption(o => o.setName("nick").setDescription("Nick do jogador").setRequired(true).setMaxLength(16)))
+        .addSubcommand(s => s
+            .setName("vincular")
+            .setDescription("Vincula seu Discord ao seu nick do Minecraft (digite /vincular no jogo para pegar o código).")
+            .addStringOption(o => o.setName("codigo").setDescription("Código que o jogo mostrou").setRequired(true).setMaxLength(12)))
+        .addSubcommand(s => s
+            .setName("desvincular")
+            .setDescription("Remove o vínculo entre seu Discord e o Minecraft."))
+        .addSubcommand(s => s
+            .setName("perfil")
+            .setDescription("Mostra qual conta do Minecraft está vinculada a alguém.")
+            .addUserOption(o => o.setName("usuario").setDescription("Quem consultar (vazio = você)"))),
 
     async execute(interaction) {
         try {
-            await interaction.deferReply();
-
             const sub = interaction.options.getSubcommand();
+            const privado = sub === "vincular" || sub === "desvincular";
 
-            const r = sub === "skin"
-                ? await skin(interaction.options.getString("nick"))
-                : await status(interaction.guildId, interaction.options.getString("ip"));
+            await interaction.deferReply(privado ? { flags: MessageFlags.Ephemeral } : {});
+
+            let r;
+
+            if (sub === "skin") r = await skin(interaction.options.getString("nick"));
+            else if (sub === "vincular") r = await vincularConta(interaction.guild, interaction.user.id, interaction.options.getString("codigo"));
+            else if (sub === "desvincular") r = await desvincularConta(interaction.guild, interaction.user.id);
+            else if (sub === "perfil") r = await perfilVinculo(interaction.guild, interaction.options.getUser("usuario") || interaction.user);
+            else r = await status(interaction.guildId, interaction.options.getString("ip"));
 
             await interaction.editReply(r);
         } catch (erro) {
@@ -81,7 +130,17 @@ module.exports = {
             if (/^skin$/i.test(sub || "")) return await message.reply(await skin(valor));
             if (/^status$/i.test(sub || "")) return await message.reply(await status(message.guildId, valor));
 
-            await message.reply({ content: "⛏️ Use `'minecraft status [ip]` ou `'minecraft skin nick`." });
+            if (/^vincular$/i.test(sub || "")) {
+                // o código aparece no chat: apaga a mensagem para ninguém copiar
+                message.delete().catch(() => { });
+
+                return await message.channel.send(await vincularConta(message.guild, message.author.id, valor));
+            }
+
+            if (/^desvincular$/i.test(sub || "")) return await message.reply(await desvincularConta(message.guild, message.author.id));
+            if (/^perfil$/i.test(sub || "")) return await message.reply(await perfilVinculo(message.guild, message.mentions.users.first() || message.author));
+
+            await message.reply({ content: "⛏️ Use `'minecraft status [ip]`, `skin nick`, `vincular codigo`, `desvincular` ou `perfil [@pessoa]`." });
         } catch (erro) {
             console.error("❌ Erro no comando minecraft por prefixo:", erro);
         }
