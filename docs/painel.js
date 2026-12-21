@@ -2830,6 +2830,8 @@ async function secaoMinecraft(id, alvo) {
     return el("label", { class: "legenda", style: "display:block" }, i, " " + nome);
   });
 
+  const cargoVinculo = el("select", {}, el("option", { value: "" }, "— nenhum —"), ...(d.cargos || []).map(x => el("option", { value: x.id }, x.nome)));
+  cargoVinculo.value = c.cargoVinculo || "";
   const ponte = el("input", { type: "checkbox" });
   ponte.checked = !!c.ponte;
 
@@ -2841,7 +2843,7 @@ async function secaoMinecraft(id, alvo) {
     try {
       const eventos = Object.fromEntries(caixas.map(l => { const i = l.querySelector("input"); return [i.value, i.checked]; }));
 
-      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, ponte: ponte.checked, eventos }) });
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, ponte: ponte.checked, cargoVinculo: cargoVinculo.value, eventos }) });
       aviso("Salvo ✓");
     } catch (e) {
       aviso(e.message, true);
@@ -2897,6 +2899,9 @@ async function secaoMinecraft(id, alvo) {
     el("div", { class: "campo" }, el("b", {}, "Eventos que aparecem no log"), ...caixas),
     el("label", { class: "legenda", style: "display:block" }, ponte, " 🔁 Chat de duas vias: o que as pessoas escrevem no canal do log aparece no chat do jogo (como [Discord] nome: texto)."),
     el("p", { class: "legenda" }, c.pluginVisto && Date.now() - c.pluginVisto < 60000 ? "🟢 Plugin conectado agora." : "⚪ O plugin ainda não falou com o bot (ou está desligado)."),
+    el("h3", {}, "🔗 Vincular conta"),
+    el("p", { class: "legenda" }, `No jogo a pessoa digita /vincular e recebe um código; no Discord ela usa /minecraft vincular com esse código. Contas vinculadas: ${d.vinculados || 0}.`),
+    campo("Cargo para quem vincular (opcional)", cargoVinculo, "O bot dá esse cargo ao vincular e tira ao desvincular. O cargo do bot precisa estar acima dele."),
     el("div", { class: "acoes" }, salvar),
     el("h3", {}, "⬇️ Plugin do log"),
     el("p", { class: "legenda" }, "Baixe o plugin (Paper/Spigot 1.21), coloque na pasta plugins do seu servidor de Minecraft e ligue o servidor uma vez. Depois gere o token abaixo, cole em plugins/ZylvekaiLog/config.yml e reinicie."),
