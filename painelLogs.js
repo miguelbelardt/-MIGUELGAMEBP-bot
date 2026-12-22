@@ -8,7 +8,7 @@ const { ChannelType } = require("discord.js");
 
 const { mysqlPool } = require("./database/database.js");
 
-const GRUPOS = [
+const GRUPOS_BASE = [
     {
         chave: "mensagens", nome: "💬 Mensagens", itens: [
             ["mensagens_editadas", "✏️ Mensagens editadas", "Quando uma mensagem é editada."],
@@ -53,6 +53,9 @@ const GRUPOS = [
         ]
     }
 ];
+
+// grupos novos (entradas/saídas, canais, cargos, convites) ficam em logsServidor.js
+const GRUPOS = [...GRUPOS_BASE, ...require("./logsServidor.js").GRUPOS];
 
 const TIPOS = new Set(GRUPOS.flatMap(g => g.itens.map(i => i[0])));
 

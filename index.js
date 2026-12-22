@@ -151,7 +151,8 @@ const client = new Client({
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildModeration,
-        GatewayIntentBits.GuildMessageReactions
+        GatewayIntentBits.GuildMessageReactions,
+        GatewayIntentBits.GuildInvites
     ]
 });
 
@@ -2539,6 +2540,7 @@ client.once(
         // Cor do cargo do bot: pinta de roxo só quando entra em um servidor novo
         require("./corCargoBot.js").iniciar(client);
         require("./minecraft.js").iniciar(client);
+        require("./logsServidor.js").iniciar(client);
 
         // =================================================
         // 🎉 SISTEMA AUTOMÁTICO DOS SORTEIOS
