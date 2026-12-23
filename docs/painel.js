@@ -474,6 +474,7 @@ async function secaoMensagens(id, servidor, alvo) {
 
   const abas = el("div", { class: "abas-msg", role: "tablist" });
   const corpo = el("div", {});
+  const cartaoCaixa = el("div", {});
 
   function desenharAbas() {
     abas.replaceChildren(
@@ -486,6 +487,7 @@ async function secaoMensagens(id, servidor, alvo) {
   }
 
   async function carregar() {
+    cartaoImagem(id, tipo, cartaoCaixa).catch(() => cartaoCaixa.replaceChildren());
     corpo.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
 
     try {
@@ -498,11 +500,68 @@ async function secaoMensagens(id, servidor, alvo) {
 
   alvo.replaceChildren(
     el("p", { class: "legenda" }, "A mesma configuração do /join e do /leave, agora aqui no site."),
-    abas, corpo
+    abas, corpo, cartaoCaixa
   );
 
   desenharAbas();
   await carregar();
+}
+
+// Cartão de imagem anexado à mensagem de entrada/saída
+async function cartaoImagem(id, tipo, alvo) {
+  const base = `/api/guilds/${id}/cartao/${tipo}`;
+  const d = await chamar(base);
+
+  if (!d.canvas) {
+    alvo.replaceChildren(el("div", { class: "aviso" }, "🖼️ Cartão de imagem indisponível: o bot está sem a biblioteca @napi-rs/canvas."));
+    return;
+  }
+
+  const ativo = el("input", { type: "checkbox", "aria-label": "Cartão ligado" });
+  ativo.checked = d.ativo;
+  const titulo = el("input", { type: "text", maxlength: "40" }); titulo.value = d.titulo;
+  const sub = el("input", { type: "text", maxlength: "80" }); sub.value = d.subtitulo;
+  const cor = el("input", { type: "color" }); cor.value = d.cor;
+  const fundo = el("input", { type: "url", placeholder: "https://…/imagem.png (opcional)" }); fundo.value = d.fundo;
+  const previa = el("img", { class: "cartao-previa", alt: "Prévia do cartão" });
+  const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar cartão");
+  const ver = el("button", { class: "botao botao-claro", type: "button" }, "👁️ Ver prévia (usa o que está salvo)");
+  const rot = (nome, input, dica) => el("label", { class: "campo" }, el("b", {}, nome), input, dica ? el("span", {}, dica) : "");
+
+  async function carregarPrevia() {
+    ver.disabled = true;
+    try {
+      const r = await fetch(API + base + "/previa", { headers: { Authorization: "Bearer " + lerToken() } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || "Não consegui gerar a prévia.");
+      previa.src = URL.createObjectURL(await r.blob());
+    } catch (e) { aviso(e.message, true); }
+    ver.disabled = false;
+  }
+
+  salvar.addEventListener("click", async () => {
+    salvar.disabled = true;
+    try {
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ativo: ativo.checked, titulo: titulo.value, subtitulo: sub.value, cor: cor.value, fundo: fundo.value }) });
+      aviso("Cartão salvo ✓");
+      await carregarPrevia();
+    } catch (e) { aviso(e.message, true); }
+    salvar.disabled = false;
+  });
+
+  ver.addEventListener("click", carregarPrevia);
+
+  alvo.replaceChildren(el("div", { class: "cartao-embed bloco" },
+    el("b", {}, "🖼️ Cartão de imagem"),
+    el("p", { class: "legenda" }, "Uma imagem com a sua foto e nome, enviada junto da mensagem. Ela substitui a imagem grande do embed."),
+    el("div", { class: "opcao" },
+      el("div", { class: "txt" }, el("b", {}, "Enviar cartão"), el("span", {}, "Liga ou desliga o cartão nesta mensagem.")),
+      el("label", { class: "interruptor" }, ativo, el("i"))),
+    rot("Título", titulo, "Pode usar {username}, {server} e {members}."),
+    rot("Frase embaixo do nome", sub, "Ex.: Você é o membro #{members}"),
+    rot("Cor de destaque", cor),
+    rot("Imagem de fundo", fundo, "Só links https de PNG/JPG até 5 MB. Deixe vazio para o fundo padrão."),
+    previa,
+    el("div", { class: "acoes-cartao" }, salvar, ver)));
 }
 
 function formularioMensagem(id, tipo, servidor, d, alvo) {

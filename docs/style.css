@@ -382,3 +382,7 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .console-anexo { max-width: 100%; max-height: 240px; border-radius: 8px; display: block; margin-top: 4px; }
 .console-acoes { display: flex; gap: 12px; font-size: .8rem; }
 .console-corpo textarea, textarea[aria-label="Mensagem"] { width: 100%; box-sizing: border-box; }
+
+/* Cartão de imagem (boas-vindas) */
+.cartao-previa { display: block; width: 100%; max-width: 540px; border-radius: 10px; margin: 8px 0; }
+.cartao-previa:not([src]) { display: none; }
