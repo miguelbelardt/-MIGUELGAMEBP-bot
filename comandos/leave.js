@@ -694,9 +694,17 @@ async function enviarSaida(membro) {
             ];
         }
 
+        // cartão de imagem (configurado no site)
+        try {
+            await require("../cartaoBoasVindas.js").anexar(mensagem, membro, "saida", mensagem.embeds?.[0]);
+        } catch (erro) {
+            console.error("⚠️ Cartão de saída não gerado:", erro.message);
+        }
+
         if (
             !mensagem.content &&
-            !mensagem.embeds
+            !mensagem.embeds &&
+            !mensagem.files
         ) {
             console.warn(
                 `⚠️ O Leave de ${guild.name} não possui conteúdo configurado.`

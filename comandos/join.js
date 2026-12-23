@@ -770,9 +770,17 @@ async function enviarBoasVindas(membro) {
             ];
         }
 
+        // cartão de imagem (configurado no site)
+        try {
+            await require("../cartaoBoasVindas.js").anexar(mensagem, membro, "entrada", embed);
+        } catch (erro) {
+            console.error("⚠️ Cartão de boas-vindas não gerado:", erro.message);
+        }
+
         if (
             !mensagem.content &&
-            !mensagem.embeds
+            !mensagem.embeds &&
+            !mensagem.files
         ) {
             console.warn(
                 `⚠️ A configuração de boas-vindas de ${guild.name} não possui conteúdo para enviar.`
