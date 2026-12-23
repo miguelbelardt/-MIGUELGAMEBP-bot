@@ -3934,82 +3934,10 @@ async function telaDono() {
       el("div", { class: "acoes" }, salvar, ...(atual ? [tirar] : [])));
   }
 
-  // ----- Console do bot (conversar como o Zylvekai) -----
+  // ----- Console do bot (um "Discord" dentro do painel; código em console.js) -----
   async function abaConsole() {
-    const { servidores } = await api("GET", "/console");
-    const selServ = el("select", { "aria-label": "Servidor" }, ...servidores.map(s => el("option", { value: s.id }, s.nome)));
-    const selCanal = el("select", { "aria-label": "Canal" });
-    const lista = el("div", { class: "console-lista", "aria-live": "polite" });
-    const texto = el("textarea", { rows: "2", maxlength: "2000", placeholder: "Escrever como o bot…", "aria-label": "Mensagem" });
-    const mencoes = el("input", { type: "checkbox", id: "console-mencoes" });
-    const enviarBtn = el("button", { class: "botao", type: "button" }, "Enviar");
-    const respBox = el("div", { class: "legenda" });
-    let canalId = null, ultimo = null, responderA = null, podeEnviar = false;
-
-    const desenhar = (m, novo) => {
-      const linha = el("div", { class: "console-msg" + (m.eu ? " eu" : "") },
-        el("img", { src: m.avatar, alt: "", width: "32", height: "32", loading: "lazy" }),
-        el("div", { class: "console-corpo" },
-          el("div", { class: "console-cab" }, el("b", {}, m.autor + (m.bot ? " 🤖" : "")), " ",
-            el("span", { class: "legenda" }, new Date(m.em).toLocaleString("pt-BR"))),
-          el("div", { class: "console-txt" }, m.texto || (m.embeds ? "[embed]" : "")),
-          ...m.anexos.map(a => a.imagem ? el("img", { class: "console-anexo", src: a.url, alt: a.nome, loading: "lazy" }) : el("a", { href: a.url, target: "_blank", rel: "noopener" }, "📎 " + a.nome)),
-          el("div", { class: "console-acoes" },
-            el("button", { class: "link", type: "button", onclick: () => { responderA = m.id; respBox.textContent = "↩️ Respondendo a " + m.autor + " (clique em Enviar; recarregue o canal para cancelar)"; } }, "Responder"),
-            el("button", { class: "link", type: "button", onclick: async () => {
-              if (!confirm("Apagar essa mensagem?")) return;
-              if (await tentar(() => api("DELETE", "/console/" + canalId + "/" + m.id), "Apagada ✓")) linha.remove();
-            } }, "Apagar"))));
-      return linha;
-    };
-
-    async function carregar(tudo) {
-      if (!canalId) return;
-      const q = !tudo && ultimo ? "?depois=" + ultimo : "";
-      const r = await api("GET", "/console/" + canalId + q);
-      podeEnviar = r.canal.enviar;
-      enviarBtn.disabled = !podeEnviar;
-      if (tudo) { lista.replaceChildren(); ultimo = null; }
-      if (!r.mensagens.length && tudo) lista.append(el("p", { class: "legenda" }, "Canal sem mensagens recentes."));
-      const embaixo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 80;
-      for (const m of r.mensagens) { lista.append(desenhar(m)); ultimo = m.id; }
-      if (tudo || embaixo) lista.scrollTop = lista.scrollHeight;
-    }
-
-    function trocarServidor() {
-      const s = servidores.find(x => x.id === selServ.value);
-      selCanal.replaceChildren(...s.canais.map(c => el("option", { value: c.id }, (c.categoria ? c.categoria + " › " : "") + "#" + c.nome + (c.enviar ? "" : " (só leitura)"))));
-      trocarCanal();
-    }
-
-    function trocarCanal() {
-      canalId = selCanal.value || null; responderA = null; respBox.textContent = "";
-      carregar(true).catch(e => lista.replaceChildren(el("div", { class: "aviso erro" }, e.message)));
-    }
-
-    selServ.addEventListener("change", trocarServidor);
-    selCanal.addEventListener("change", trocarCanal);
-
-    enviarBtn.addEventListener("click", async () => {
-      if (!texto.value.trim()) return;
-      enviarBtn.disabled = true;
-      const ok = await tentar(() => api("POST", "/console/" + canalId, { texto: texto.value, responderA, mencoes: mencoes.checked }), "Enviado ✓");
-      if (ok) { texto.value = ""; responderA = null; respBox.textContent = ""; await carregar(false).catch(() => {}); lista.scrollTop = lista.scrollHeight; }
-      enviarBtn.disabled = !podeEnviar;
-    });
-
-    texto.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) enviarBtn.click(); });
-
-    corpo.replaceChildren(
-      el("p", { class: "legenda" }, "Você conversa como o Zylvekai pela API oficial (o token do bot nunca chega ao site). Só aparecem canais que o bot consegue ver. Tudo o que você enviar ou apagar fica registrado. Atualiza sozinho a cada 5 segundos."),
-      campo("Servidor", selServ), campo("Canal", selCanal), lista, respBox, texto,
-      el("label", { class: "legenda", for: "console-mencoes" }, mencoes, " Permitir @everyone/@cargos"),
-      el("div", { class: "acoes-cartao" }, enviarBtn));
-
-    if (servidores.length) trocarServidor();
-    else lista.append(el("p", { class: "legenda" }, "Nenhum canal visível."));
-
-    timer = setInterval(() => carregar(false).catch(() => {}), 5000);
+    corpo.replaceChildren();
+    window.montarConsole(corpo, { api, definirTimer: (fn, ms) => { parar(); timer = setInterval(fn, ms); } });
   }
 
   const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
