@@ -108,6 +108,7 @@ const SECOES = [
             loja: "Veja e compre itens da loja.",
             lojaserver: "Loja do servidor: cargos e itens criados pela staff.",
             missoes: "Missões diárias e conquistas com recompensa em moedas.",
+            apostar: "Mini-jogos de aposta: coinflip, blackjack e rinha.",
             comprar: "Compra um item da loja.",
             inventario: "Veja os itens de um inventário.",
             usar: "Usa um item do seu inventário."
