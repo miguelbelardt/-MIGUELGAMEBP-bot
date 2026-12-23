@@ -386,3 +386,23 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 /* Cartão de imagem (boas-vindas) */
 .cartao-previa { display: block; width: 100%; max-width: 540px; border-radius: 10px; margin: 8px 0; }
 .cartao-previa:not([src]) { display: none; }
+
+/* Estatísticas */
+.grafico { width: 100%; height: auto; display: block; margin-top: 8px; }
+.grafico .grade { stroke: currentColor; opacity: .12; }
+.grafico .eixo { fill: currentColor; opacity: .6; font-size: 11px; }
+.est-nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 8px 0; }
+.est-num { border: 1px solid var(--borda, #3a3d46); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.est-num b { font-size: 1.5rem; }
+.est-legenda { display: flex; gap: 14px; font-size: .85rem; margin-top: 4px; }
+.est-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+.est-rank { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.est-linha { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.est-linha b { flex: none; }
+.est-rank { min-width: 0; width: 100%; box-sizing: border-box; overflow: hidden; }
+.est-linha img { border-radius: 50%; }
+.est-pos { width: 18px; text-align: center; opacity: .6; font-size: .85rem; flex: none; }
+.est-nome { flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.est-barra { flex: 1 1 30px; min-width: 30px; height: 8px; border-radius: 4px; background: rgba(127,127,127,.18); overflow: hidden; }
+.est-barra i { display: block; height: 100%; background: #5865F2; border-radius: 4px; }
+@media (min-width: 700px) { .est-nums { grid-template-columns: repeat(4, 1fr); } }

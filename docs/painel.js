@@ -177,6 +177,7 @@ const SECOES = [
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
   { chave: "minecraft", emoji: "⛏️", nome: "Minecraft" },
+  { chave: "estatisticas", emoji: "📈", nome: "Estatísticas" },
   { chave: "loja", emoji: "🛍️", nome: "Loja" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
   { chave: "autorole", emoji: "🤖", nome: "Autorole" },
@@ -279,6 +280,7 @@ async function telaServidor(id, secaoInicial = "geral") {
       }
       else if (chave === "comandos") await secaoComandos(id, conteudo);
       else if (chave === "minecraft") await secaoMinecraft(id, conteudo);
+      else if (chave === "estatisticas") await secaoEstatisticas(id, conteudo);
       else if (chave === "loja") await secaoLoja(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
       else if (chave === "autorole") await secaoAutorole(id, conteudo);
@@ -2691,6 +2693,142 @@ async function secaoContadores(id, alvo) {
   desenhar();
 }
 
+
+// ---------- Estatísticas do servidor ----------
+
+function svgEl(tag, attrs = {}, ...filhos) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const f of filhos) if (f != null) n.append(f);
+  return n;
+}
+
+function bonito(max) {
+  if (max <= 5) return 5;
+  const p = Math.pow(10, Math.floor(Math.log10(max)));
+  return Math.ceil(max / p) * p;
+}
+
+// grade + eixos comuns. Devolve {g, x(i), y(v), topo}
+function baseGrafico(rotulos, max, barras, larg = 380, alt = 220) {
+  const m = { e: 38, d: 18, t: 10, b: 28 };
+  const topo = bonito(max);
+  const w = larg - m.e - m.d, h = alt - m.t - m.b;
+  const n = rotulos.length;
+  const g = svgEl("svg", { viewBox: `0 0 ${larg} ${alt}`, class: "grafico", role: "img", preserveAspectRatio: "xMidYMid meet" });
+  const x = i => m.e + (n === 1 ? w / 2 : (i * w) / (n - 1));
+  const xb = i => m.e + (i + 0.5) * (w / n);
+  const y = v => m.t + h - (v / topo) * h;
+
+  for (let k = 0; k <= 4; k++) {
+    const v = (topo / 4) * k;
+    g.append(svgEl("line", { x1: m.e, x2: larg - m.d, y1: y(v), y2: y(v), class: "grade" }),
+      Object.assign(svgEl("text", { x: m.e - 6, y: y(v) + 4, "text-anchor": "end", class: "eixo" }), { textContent: Number(Math.round(v)).toLocaleString("pt-BR") }));
+  }
+
+  const passo = Math.ceil(n / 6);
+  rotulos.forEach((r, i) => {
+    if (i % passo === 0 || i === n - 1) g.append(Object.assign(svgEl("text", { x: barras ? xb(i) : x(i), y: alt - 8, "text-anchor": "middle", class: "eixo" }), { textContent: r }));
+  });
+
+  return { g, x, xb, y, m, w, h, n, base: m.t + h };
+}
+
+function graficoLinha(pontos, rotulos, cor) {
+  const c = baseGrafico(rotulos, Math.max(...pontos, 1), false);
+  const coords = pontos.map((v, i) => [c.x(i), c.y(v)]);
+  const linha = coords.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  c.g.append(
+    svgEl("path", { d: `${linha} L${coords.at(-1)[0]},${c.base} L${coords[0][0]},${c.base} Z`, fill: cor, opacity: ".15" }),
+    svgEl("path", { d: linha, fill: "none", stroke: cor, "stroke-width": "2.5", "stroke-linejoin": "round" }),
+    ...coords.map(([x, y], i) => svgEl("circle", { cx: x, cy: y, r: pontos.length > 15 ? 2 : 3.5, fill: cor }, svgEl("title", {}, Object.assign(document.createTextNode(`${rotulos[i]}: ${pontos[i].toLocaleString("pt-BR")}`)))))
+  );
+  return c.g;
+}
+
+function graficoBarras(series, rotulos) {
+  const max = Math.max(...series.flatMap(s => s.valores), 1);
+  const c = baseGrafico(rotulos, max, true);
+  const largTotal = c.w / c.n * 0.8;
+  const larg = largTotal / series.length;
+
+  series.forEach((s, si) => s.valores.forEach((v, i) => {
+    const xi = c.xb(i) - largTotal / 2 + si * larg;
+    c.g.append(svgEl("rect", { x: xi, y: c.y(v), width: Math.max(larg - 1, 1), height: Math.max(c.base - c.y(v), 0), fill: s.cor, rx: 2 },
+      svgEl("title", {}, document.createTextNode(`${rotulos[i]} • ${s.nome}: ${v.toLocaleString("pt-BR")}`))));
+  }));
+
+  return c.g;
+}
+
+async function secaoEstatisticas(id, alvo) {
+  let dias = 7;
+  const corpo = el("div", {});
+  const seletor = el("div", { class: "abas-msg", role: "tablist" });
+
+  const dd = d => d.slice(8, 10) + "/" + d.slice(5, 7);
+  const n = v => Number(v).toLocaleString("pt-BR");
+
+  function cartaoNumero(titulo, valor, extra) {
+    return el("div", { class: "est-num" }, el("span", { class: "legenda" }, titulo), el("b", {}, n(valor)), extra ? el("span", { class: "legenda" }, extra) : "");
+  }
+
+  function bloco(titulo, conteudo, legenda) {
+    return el("div", { class: "cartao-embed bloco" }, el("b", {}, titulo), ...(legenda ? [legenda] : []), conteudo);
+  }
+
+  function legendaCores(itens) {
+    return el("div", { class: "est-legenda" }, ...itens.map(([nome, cor]) => el("span", {}, el("i", { style: `background:${cor}` }), nome)));
+  }
+
+  function ranking(lista, vazio) {
+    if (!lista.length) return el("p", { class: "legenda" }, vazio);
+    const max = Math.max(...lista.map(x => x.qtd), 1);
+
+    return el("div", { class: "est-rank" }, ...lista.map((x, i) => el("div", { class: "est-linha" },
+      el("span", { class: "est-pos" }, String(i + 1)),
+      ...(x.avatar !== undefined ? [x.avatar ? el("img", { src: x.avatar, alt: "", width: 24, height: 24, loading: "lazy" }) : el("span", { class: "est-pos" }, "·")] : []),
+      el("span", { class: "est-nome" }, x.avatar !== undefined ? x.nome : "#" + x.nome),
+      el("span", { class: "est-barra" }, el("i", { style: `width:${Math.max((x.qtd / max) * 100, 3)}%` })),
+      el("b", {}, n(x.qtd)))));
+  }
+
+  async function carregar() {
+    corpo.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
+    const d = await chamar(`/api/guilds/${id}/estatisticas?dias=${dias}`);
+    const rot = d.serie.map(x => dd(x.dia));
+    const saldo = d.totais.entradas - d.totais.saidas;
+    const AZUL = "#5865F2", VERDE = "#2ECC71", VERM = "#ED4245";
+    const hrot = d.horas.map((_, i) => String(i).padStart(2, "0") + "h");
+    const pico = d.horas.indexOf(Math.max(...d.horas));
+
+    corpo.replaceChildren(
+      el("div", { class: "est-nums" },
+        cartaoNumero("👥 Membros", d.membros),
+        cartaoNumero("💬 Mensagens", d.totais.mensagens, `em ${d.dias} dias`),
+        cartaoNumero("📥 Entradas", d.totais.entradas),
+        cartaoNumero("📤 Saídas", d.totais.saidas, `saldo ${saldo >= 0 ? "+" : ""}${n(saldo)}`)),
+      bloco("💬 Mensagens por dia", graficoLinha(d.serie.map(x => x.mensagens), rot, AZUL)),
+      bloco("👥 Entradas e saídas por dia", graficoBarras([
+        { nome: "Entradas", cor: VERDE, valores: d.serie.map(x => x.entradas) },
+        { nome: "Saídas", cor: VERM, valores: d.serie.map(x => x.saidas) }], rot),
+        legendaCores([["Entradas", VERDE], ["Saídas", VERM]])),
+      bloco("🕒 Horários mais movimentados", graficoBarras([{ nome: "Mensagens", cor: AZUL, valores: d.horas }], hrot),
+        d.horas[pico] ? el("p", { class: "legenda" }, `Horário de pico (Brasília): ${hrot[pico]}`) : null),
+      bloco("📺 Canais mais ativos", ranking(d.canais, "Ainda sem dados.")),
+      bloco("🏅 Quem mais conversa", ranking(d.pessoas, "Ainda sem dados.")),
+      el("p", { class: "legenda" }, "O bot só conta mensagens (nunca guarda o texto) a partir de quando esta versão entrou no ar. Horários em Brasília."));
+  }
+
+  function desenharSeletor() {
+    seletor.replaceChildren(...[[7, "7 dias"], [30, "30 dias"]].map(([v, nome]) =>
+      el("button", { class: "aba", type: "button", role: "tab", "aria-selected": String(v === dias), onclick: () => { dias = v; desenharSeletor(); carregar().catch(e => corpo.replaceChildren(el("div", { class: "aviso erro" }, e.message))); } }, nome)));
+  }
+
+  alvo.replaceChildren(seletor, corpo);
+  desenharSeletor();
+  await carregar();
+}
 
 // ---------- Loja do servidor ----------
 
