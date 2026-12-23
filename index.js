@@ -152,7 +152,8 @@ const client = new Client({
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildModeration,
         GatewayIntentBits.GuildMessageReactions,
-        GatewayIntentBits.GuildInvites
+        GatewayIntentBits.GuildInvites,
+        GatewayIntentBits.DirectMessages
     ]
 });
 
@@ -2811,6 +2812,9 @@ client.on(
             );
         }
 
+        // Console do site: guarda quem mandou DM para o bot
+        if (!message.guild) { try { require("./consoleBot.js").aoMensagem(message); } catch { /* sem problema */ } }
+
         // estatísticas do servidor: só contagens, nunca o texto
         try { require("./estatisticas.js").aoMensagem(message); } catch { /* sem problema */ }
 
@@ -2825,6 +2829,11 @@ client.on(
         if (
             message.author.bot
         ) {
+            return;
+        }
+
+        // DMs só aparecem no Console do site; comandos por prefixo funcionam só em servidores
+        if (!message.guild) {
             return;
         }
 

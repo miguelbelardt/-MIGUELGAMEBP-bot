@@ -1096,7 +1096,8 @@ function tratar(req, res) {
 
             let corpo = {};
 
-            if (req.method === "POST" || req.method === "PUT") corpo = await lerCorpo(req);
+            // o Console aceita anexos (enviados em base64), então o limite dele é maior
+            if (req.method === "POST" || req.method === "PUT") corpo = await lerCorpo(req, partes[0] === "console" ? 12 * 1024 * 1024 : LIMITE_CORPO);
 
             // o dono nunca pode ser bloqueado
             if (partes[0] === "bloqueios" && req.method === "POST" && corpo?.tipo === "usuario" && (await ehDono(String(corpo.id || "")))) {
