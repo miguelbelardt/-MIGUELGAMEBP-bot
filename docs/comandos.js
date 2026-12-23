@@ -47,6 +47,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "apostar",
+    "Mini-jogos de aposta: coinflip, blackjack e rinha.",
+    0
+   ],
+   [
     "comprar",
     "Compra um item da loja.",
     0
