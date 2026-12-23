@@ -37,6 +37,7 @@ const painelEmbed = require("./painelEmbed.js");
 const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
+const lojaServidor = require("./lojaServidor.js");
 const painelAutorole = require("./painelAutorole.js");
 const painelPremiumServidor = require("./painelPremiumServidor.js");
 const anuncios = require("./anuncios.js");
@@ -993,6 +994,26 @@ function tratar(req, res) {
             return json(res, 200, { ...(await painelRegistro.ler(guild)), resultado: r || undefined });
         }
 
+        const lj = caminho.match(/^\/api\/guilds\/(\d+)\/loja(?:\/(config|\d+))?$/);
+
+        if (lj) {
+            const guild = await guildAutorizada(req, res, lj[1]);
+
+            if (!guild) return;
+
+            let r = null;
+
+            if (req.method === "POST" && !lj[2]) r = await lojaServidor.criar(guild, await lerCorpo(req));
+            else if (req.method === "PUT" && lj[2] === "config") r = await lojaServidor.salvarConfig(guild, await lerCorpo(req), canaisDeTexto(guild));
+            else if (req.method === "PUT" && lj[2]) r = await lojaServidor.editar(guild, lj[2], await lerCorpo(req));
+            else if (req.method === "DELETE" && lj[2] && lj[2] !== "config") r = await lojaServidor.remover(guild, lj[2]);
+            else if (req.method !== "GET" || lj[2]) return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, await lojaServidor.ler(guild, canaisDeTexto(guild)));
+        }
+
         const co = caminho.match(/^\/api\/guilds\/(\d+)\/contadores(?:\/(atualizar|\d+))?$/);
 
         if (co) {
@@ -1031,7 +1052,9 @@ function tratar(req, res) {
                 return json(res, 400, { erro: "Não dá para bloquear o dono do bot." });
             }
 
-            const r = await painelDono.rota({ metodo: req.method, partes, query: url.searchParams, corpo, client });
+            const r = partes[0] === "console"
+                ? await require("./consoleBot.js").rota({ metodo: req.method, partes: partes.slice(1), query: url.searchParams, corpo, client, usuarioId: s.id })
+                : await painelDono.rota({ metodo: req.method, partes, query: url.searchParams, corpo, client });
 
             return json(res, r.status, r.dados);
         }
