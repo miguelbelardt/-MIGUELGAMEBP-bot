@@ -38,6 +38,7 @@ const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
 const lojaServidor = require("./lojaServidor.js");
+const cartaoBoasVindas = require("./cartaoBoasVindas.js");
 const painelAutorole = require("./painelAutorole.js");
 const painelPremiumServidor = require("./painelPremiumServidor.js");
 const anuncios = require("./anuncios.js");
@@ -717,6 +718,46 @@ function tratar(req, res) {
             if (r.erro) return json(res, 400, r);
 
             return json(res, 200, await lerConfig(guild));
+        }
+
+        const ct = caminho.match(/^\/api\/guilds\/(\d+)\/cartao\/(entrada|saida)(\/previa)?$/);
+
+        if (ct) {
+            const guild = await guildAutorizada(req, res, ct[1]);
+
+            if (!guild) return;
+
+            const tipo = ct[2];
+
+            if (ct[3]) {
+                // prévia: usa a sua própria foto e nome, com a configuração SALVA
+                if (req.method !== "GET") return json(res, 405, { erro: "Método não permitido." });
+
+                const cfg = await cartaoBoasVindas.ler(guild.id, tipo);
+
+                if (!cfg.canvas) return json(res, 400, { erro: "O bot está sem a biblioteca de imagem (@napi-rs/canvas)." });
+
+                const eu = usuarioDaRequisicao(req);
+                const usuario = await client.users.fetch(eu.id).catch(() => null);
+
+                if (!usuario) return json(res, 400, { erro: "Não consegui carregar seu perfil." });
+
+                const png = await cartaoBoasVindas.gerar({ guild, usuario, tipo, cfg });
+
+                res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+
+                return res.end(png);
+            }
+
+            if (req.method === "PUT") {
+                const r = await cartaoBoasVindas.salvar(guild.id, tipo, await lerCorpo(req));
+
+                if (r.erro) return json(res, 400, r);
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            return json(res, 200, await cartaoBoasVindas.ler(guild.id, tipo));
         }
 
         const msg = caminho.match(/^\/api\/guilds\/(\d+)\/mensagens\/(entrada|saida)$/);
