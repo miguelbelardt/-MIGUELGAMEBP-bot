@@ -2539,6 +2539,7 @@ client.once(
 
         // Cor do cargo do bot: pinta de roxo só quando entra em um servidor novo
         require("./corCargoBot.js").iniciar(client);
+        require("./missoes.js").iniciar();
         require("./minecraft.js").iniciar(client);
         require("./logsServidor.js").iniciar(client);
 
@@ -2809,6 +2810,9 @@ client.on(
             );
         }
 
+        // missões diárias: conta mensagens
+        try { require("./missoes.js").aoMensagem(message); } catch { /* sem problema */ }
+
         // chat de duas vias: mensagens do canal do log vão para o jogo
         try {
             require("./minecraft.js").aoMensagem(message);
@@ -2968,6 +2972,8 @@ client.on(
             nomeComando
         );
 
+        try { require("./missoes.js").contar(message.author.id, "comandos"); } catch { /* sem problema */ }
+
         console.log(
             `📩 Comando por prefixo: ${message.content}`
         );
@@ -3040,6 +3046,8 @@ client.on(
 client.on("messageReactionAdd", async (reaction, user) => {
     try {
         if (user.bot) return;
+
+        try { require("./missoes.js").contar(user.id, "reacoes"); } catch { /* sem problema */ }
 
         if (reaction.partial) {
             await reaction.fetch();
@@ -4292,6 +4300,8 @@ client.on(
         monitor.registrarUso(
             interaction.commandName
         );
+
+        try { require("./missoes.js").contar(interaction.user.id, "comandos"); } catch { /* sem problema */ }
 
         try {
 

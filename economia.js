@@ -14,6 +14,7 @@ const {
 
 const { mysqlPool } = require("./database/database.js");
 const { getPremium } = require("./database/premium.js");
+const { getPremiumServidor, BONUS_MOEDAS_SERVIDOR } = require("./database/premiumServidor.js");
 const emojis = require("./emojis.js");
 
 // =====================================================
@@ -424,8 +425,9 @@ async function usar({ usuario, item }) {
 // 💼 TRABALHAR
 // =====================================================
 
-async function trabalhar({ usuario }) {
+async function trabalhar({ usuario, guild }) {
     const premium = await getPremium(usuario.id);
+    const premiumServidor = await getPremiumServidor(guild?.id);
 
     const r = await comTransacao(async conexao => {
         await garantirUsuario(conexao, usuario.id);
@@ -456,6 +458,7 @@ async function trabalhar({ usuario }) {
         let multiplicador = 1;
         if (usouAmuleto) multiplicador += BONUS_AMULETO;
         if (premium.ativo) multiplicador += BONUS_PREMIUM;
+        if (premiumServidor.ativo) multiplicador += BONUS_MOEDAS_SERVIDOR;
 
         const ganho = Math.round(base * multiplicador);
 
@@ -494,6 +497,9 @@ async function trabalhar({ usuario }) {
     const extras = [];
     if (r.usouAmuleto) extras.push("🍀 Amuleto da Sorte (+50%)");
     if (premium.ativo) extras.push("💎 Premium (+20%)");
+    if (premiumServidor.ativo) extras.push(`🏰 Premium do servidor (+${Math.round(BONUS_MOEDAS_SERVIDOR * 100)}%)`);
+
+    try { require("./missoes.js").contar(usuario.id, "trabalhar"); } catch { /* sem problema */ }
 
     return {
         resposta: {

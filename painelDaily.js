@@ -195,6 +195,8 @@ async function resgatar(userId, agora = Date.now()) {
     // Outro pedido passou na frente (duplo clique, duas abas...)
     if (!resultado.affectedRows) return { sucesso: false };
 
+    try { require("./missoes.js").contar(id, "daily"); } catch { /* sem problema */ }
+
     return {
         sucesso: true,
         recompensa,
