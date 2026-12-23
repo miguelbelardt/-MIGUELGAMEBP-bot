@@ -1035,6 +1035,16 @@ function tratar(req, res) {
             return json(res, 200, { ...(await painelRegistro.ler(guild)), resultado: r || undefined });
         }
 
+        const es = caminho.match(/^\/api\/guilds\/(\d+)\/estatisticas$/);
+
+        if (es && req.method === "GET") {
+            const guild = await guildAutorizada(req, res, es[1]);
+
+            if (!guild) return;
+
+            return json(res, 200, await require("./estatisticas.js").ler(guild, Number(url.searchParams.get("dias"))));
+        }
+
         const lj = caminho.match(/^\/api\/guilds\/(\d+)\/loja(?:\/(config|\d+))?$/);
 
         if (lj) {

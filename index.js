@@ -2540,6 +2540,7 @@ client.once(
         // Cor do cargo do bot: pinta de roxo só quando entra em um servidor novo
         require("./corCargoBot.js").iniciar(client);
         require("./missoes.js").iniciar();
+        require("./estatisticas.js").iniciar(client);
         require("./minecraft.js").iniciar(client);
         require("./logsServidor.js").iniciar(client);
 
@@ -2809,6 +2810,9 @@ client.on(
                 message
             );
         }
+
+        // estatísticas do servidor: só contagens, nunca o texto
+        try { require("./estatisticas.js").aoMensagem(message); } catch { /* sem problema */ }
 
         // missões diárias: conta mensagens
         try { require("./missoes.js").aoMensagem(message); } catch { /* sem problema */ }
