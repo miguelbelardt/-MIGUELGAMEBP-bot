@@ -177,6 +177,7 @@ const SECOES = [
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
   { chave: "minecraft", emoji: "⛏️", nome: "Minecraft" },
+  { chave: "loja", emoji: "🛍️", nome: "Loja" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
   { chave: "autorole", emoji: "🤖", nome: "Autorole" },
   { chave: "premium", emoji: "💎", nome: "Premium" }
@@ -278,6 +279,7 @@ async function telaServidor(id, secaoInicial = "geral") {
       }
       else if (chave === "comandos") await secaoComandos(id, conteudo);
       else if (chave === "minecraft") await secaoMinecraft(id, conteudo);
+      else if (chave === "loja") await secaoLoja(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
       else if (chave === "autorole") await secaoAutorole(id, conteudo);
       else await secaoPremium(id, conteudo);
@@ -2631,6 +2633,110 @@ async function secaoContadores(id, alvo) {
 }
 
 
+// ---------- Loja do servidor ----------
+
+async function secaoLoja(id, alvo) {
+  const base = `/api/guilds/${id}/loja`;
+  let d = await chamar(base);
+
+  async function agir(botao, caminho, metodo, corpo, ok) {
+    botao.disabled = true;
+
+    try {
+      d = await chamar(`${base}${caminho}`, { method: metodo, body: corpo ? JSON.stringify(corpo) : undefined });
+      aviso(ok);
+      desenhar();
+    } catch (e) {
+      aviso(e.message, true);
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  function botao(rotulo, classe, onclick) {
+    const b = el("button", { class: `botao botao-pequeno ${classe}`.trim(), type: "button" }, rotulo);
+    b.addEventListener("click", () => onclick(b));
+    return b;
+  }
+
+  const entrada = (tipo, valor, extra = {}) => { const i = el("input", { type: tipo, ...extra }); i.value = valor ?? ""; return i; };
+  const rotulo = (nome, input, dica) => el("label", { class: "campo" }, el("b", {}, nome), input, dica ? el("span", {}, dica) : "");
+
+  function cartao(i) {
+    const nome = entrada("text", i.nome, { maxlength: "60" });
+    const desc = entrada("text", i.descricao, { maxlength: "200" });
+    const preco = entrada("number", i.preco, { min: "1" });
+    const estoque = entrada("number", i.estoque ?? "", { min: "1", placeholder: "ilimitado" });
+    const ativo = el("input", { type: "checkbox" });
+    ativo.checked = i.ativo;
+
+    const cargoSel = i.tipo === "cargo" ? el("select", {}, ...(
+      d.cargos.some(c => c.id === i.cargo_id) ? [] : [el("option", { value: i.cargo_id }, i.cargo_nome ? `${i.cargo_nome} (indisponível)` : "⚠️ cargo apagado")]
+    ).concat(d.cargos.map(c => el("option", { value: c.id }, c.nome)))) : null;
+    if (cargoSel) cargoSel.value = i.cargo_id;
+
+    return el("div", { class: "cartao-embed bloco" },
+      el("b", {}, `${i.tipo === "cargo" ? "🎭" : "🎁"} ${i.nome}`),
+      el("span", { class: "legenda" }, ` ${i.vendidos} vendido(s)`),
+      rotulo("Nome", nome), rotulo("Descrição", desc), rotulo("Preço (moedas)", preco),
+      ...(cargoSel ? [rotulo("Cargo entregue", cargoSel)] : []),
+      rotulo("Estoque", estoque, "Vazio = ilimitado."),
+      el("label", { class: "legenda" }, ativo, " À venda"),
+      el("div", { class: "acoes-cartao" },
+        botao("💾 Salvar", "", b => agir(b, `/${i.id}`, "PUT", {
+          nome: nome.value, descricao: desc.value, preco: preco.value, estoque: estoque.value,
+          ativo: ativo.checked, ...(cargoSel ? { cargo_id: cargoSel.value } : {})
+        }, "Item salvo ✓")),
+        botao("🗑️ Remover", "botao-claro", b => {
+          if (!confirm("Remover este item da loja? Cargos que já foram entregues continuam com as pessoas.")) return;
+          agir(b, `/${i.id}`, "DELETE", null, "Item removido ✓");
+        })));
+  }
+
+  function formulario() {
+    const tipo = el("select", {}, el("option", { value: "cargo" }, "🎭 Cargo (o bot entrega ao comprar)"), el("option", { value: "item" }, "🎁 Item (a staff é avisada para entregar)"));
+    const nome = entrada("text", "", { maxlength: "60", placeholder: "Ex.: Cargo VIP" });
+    const desc = entrada("text", "", { maxlength: "200", placeholder: "O que a pessoa ganha" });
+    const preco = entrada("number", "", { min: "1", placeholder: "1000" });
+    const estoque = entrada("number", "", { min: "1", placeholder: "ilimitado" });
+    const cargo = el("select", {}, el("option", { value: "" }, "— escolha o cargo —"), ...d.cargos.map(c => el("option", { value: c.id }, c.nome)));
+    const linhaCargo = rotulo("Cargo entregue", cargo, d.cargos.length ? "Só aparecem cargos abaixo do cargo do bot e sem permissões perigosas (admin, banir, gerenciar...)." : "Nenhum cargo disponível: o bot precisa de “Gerenciar cargos” e o cargo dele deve ficar acima dos que você quer vender.");
+    tipo.addEventListener("change", () => { linhaCargo.style.display = tipo.value === "cargo" ? "" : "none"; });
+
+    return el("div", { class: "cartao-embed bloco" },
+      el("b", {}, "Novo item"),
+      rotulo("Tipo", tipo), rotulo("Nome", nome), rotulo("Descrição", desc), rotulo("Preço (moedas)", preco), linhaCargo,
+      rotulo("Estoque", estoque, "Vazio = ilimitado."),
+      el("div", { class: "acoes-cartao" },
+        botao("➕ Adicionar à loja", "", b => {
+          if (!nome.value.trim()) return aviso("Dê um nome ao item.", true);
+          if (!preco.value) return aviso("Informe o preço.", true);
+          if (tipo.value === "cargo" && !cargo.value) return aviso("Escolha o cargo.", true);
+          agir(b, "", "POST", { tipo: tipo.value, nome: nome.value, descricao: desc.value, preco: preco.value, estoque: estoque.value, cargo_id: cargo.value }, "Item criado ✓");
+        })));
+  }
+
+  function pedidos() {
+    const sel = el("select", {}, el("option", { value: "" }, "— não avisar —"), ...d.canais.map(c => el("option", { value: c.id }, "#" + c.nome)));
+    sel.value = d.canal_pedidos || "";
+
+    return el("div", { class: "cartao-embed bloco" },
+      el("b", {}, "📬 Canal de pedidos"),
+      rotulo("Onde avisar a staff quando alguém comprar um item", sel, "Cargos são entregues automaticamente; este canal serve para itens que a staff entrega à mão."),
+      el("div", { class: "acoes-cartao" }, botao("💾 Salvar canal", "", b => agir(b, "/config", "PUT", { canal_pedidos: sel.value }, "Canal salvo ✓"))));
+  }
+
+  function desenhar() {
+    alvo.replaceChildren(
+      el("p", { class: "legenda" }, `Crie cargos e itens que o pessoal compra com moedas usando /lojaserver ver. Até ${d.max} itens (${d.itens.length}/${d.max}).`),
+      ...d.itens.map(cartao),
+      d.itens.length < d.max ? formulario() : el("div", { class: "aviso" }, "Limite de itens atingido."),
+      pedidos());
+  }
+
+  desenhar();
+}
+
 // ---------- Autorole ----------
 
 async function secaoAutorole(id, alvo) {
@@ -3185,7 +3291,7 @@ function perfilBot(id) {
 async function telaDono() {
   const ABAS = [
     ["monitor", "📊 Monitor"], ["servidores", "🏰 Servidores"], ["premium", "💎 Premium"], ["erros", "❌ Erros"],
-    ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"], ["transmissao", "🔴 Transmissão"]
+    ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"], ["transmissao", "🔴 Transmissão"], ["console", "💬 Console"]
   ];
 
   let aba = "monitor";
@@ -3631,7 +3737,85 @@ async function telaDono() {
       el("div", { class: "acoes" }, salvar, ...(atual ? [tirar] : [])));
   }
 
-  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao };
+  // ----- Console do bot (conversar como o Zylvekai) -----
+  async function abaConsole() {
+    const { servidores } = await api("GET", "/console");
+    const selServ = el("select", { "aria-label": "Servidor" }, ...servidores.map(s => el("option", { value: s.id }, s.nome)));
+    const selCanal = el("select", { "aria-label": "Canal" });
+    const lista = el("div", { class: "console-lista", "aria-live": "polite" });
+    const texto = el("textarea", { rows: "2", maxlength: "2000", placeholder: "Escrever como o bot…", "aria-label": "Mensagem" });
+    const mencoes = el("input", { type: "checkbox", id: "console-mencoes" });
+    const enviarBtn = el("button", { class: "botao", type: "button" }, "Enviar");
+    const respBox = el("div", { class: "legenda" });
+    let canalId = null, ultimo = null, responderA = null, podeEnviar = false;
+
+    const desenhar = (m, novo) => {
+      const linha = el("div", { class: "console-msg" + (m.eu ? " eu" : "") },
+        el("img", { src: m.avatar, alt: "", width: "32", height: "32", loading: "lazy" }),
+        el("div", { class: "console-corpo" },
+          el("div", { class: "console-cab" }, el("b", {}, m.autor + (m.bot ? " 🤖" : "")), " ",
+            el("span", { class: "legenda" }, new Date(m.em).toLocaleString("pt-BR"))),
+          el("div", { class: "console-txt" }, m.texto || (m.embeds ? "[embed]" : "")),
+          ...m.anexos.map(a => a.imagem ? el("img", { class: "console-anexo", src: a.url, alt: a.nome, loading: "lazy" }) : el("a", { href: a.url, target: "_blank", rel: "noopener" }, "📎 " + a.nome)),
+          el("div", { class: "console-acoes" },
+            el("button", { class: "link", type: "button", onclick: () => { responderA = m.id; respBox.textContent = "↩️ Respondendo a " + m.autor + " (clique em Enviar; recarregue o canal para cancelar)"; } }, "Responder"),
+            el("button", { class: "link", type: "button", onclick: async () => {
+              if (!confirm("Apagar essa mensagem?")) return;
+              if (await tentar(() => api("DELETE", "/console/" + canalId + "/" + m.id), "Apagada ✓")) linha.remove();
+            } }, "Apagar"))));
+      return linha;
+    };
+
+    async function carregar(tudo) {
+      if (!canalId) return;
+      const q = !tudo && ultimo ? "?depois=" + ultimo : "";
+      const r = await api("GET", "/console/" + canalId + q);
+      podeEnviar = r.canal.enviar;
+      enviarBtn.disabled = !podeEnviar;
+      if (tudo) { lista.replaceChildren(); ultimo = null; }
+      if (!r.mensagens.length && tudo) lista.append(el("p", { class: "legenda" }, "Canal sem mensagens recentes."));
+      const embaixo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 80;
+      for (const m of r.mensagens) { lista.append(desenhar(m)); ultimo = m.id; }
+      if (tudo || embaixo) lista.scrollTop = lista.scrollHeight;
+    }
+
+    function trocarServidor() {
+      const s = servidores.find(x => x.id === selServ.value);
+      selCanal.replaceChildren(...s.canais.map(c => el("option", { value: c.id }, (c.categoria ? c.categoria + " › " : "") + "#" + c.nome + (c.enviar ? "" : " (só leitura)"))));
+      trocarCanal();
+    }
+
+    function trocarCanal() {
+      canalId = selCanal.value || null; responderA = null; respBox.textContent = "";
+      carregar(true).catch(e => lista.replaceChildren(el("div", { class: "aviso erro" }, e.message)));
+    }
+
+    selServ.addEventListener("change", trocarServidor);
+    selCanal.addEventListener("change", trocarCanal);
+
+    enviarBtn.addEventListener("click", async () => {
+      if (!texto.value.trim()) return;
+      enviarBtn.disabled = true;
+      const ok = await tentar(() => api("POST", "/console/" + canalId, { texto: texto.value, responderA, mencoes: mencoes.checked }), "Enviado ✓");
+      if (ok) { texto.value = ""; responderA = null; respBox.textContent = ""; await carregar(false).catch(() => {}); lista.scrollTop = lista.scrollHeight; }
+      enviarBtn.disabled = !podeEnviar;
+    });
+
+    texto.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) enviarBtn.click(); });
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "Você conversa como o Zylvekai pela API oficial (o token do bot nunca chega ao site). Só aparecem canais que o bot consegue ver. Tudo o que você enviar ou apagar fica registrado. Atualiza sozinho a cada 5 segundos."),
+      campo("Servidor", selServ), campo("Canal", selCanal), lista, respBox, texto,
+      el("label", { class: "legenda", for: "console-mencoes" }, mencoes, " Permitir @everyone/@cargos"),
+      el("div", { class: "acoes-cartao" }, enviarBtn));
+
+    if (servidores.length) trocarServidor();
+    else lista.append(el("p", { class: "legenda" }, "Nenhum canal visível."));
+
+    timer = setInterval(() => carregar(false).catch(() => {}), 5000);
+  }
+
+  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
 
   async function abrir(nova) {
     aba = nova;

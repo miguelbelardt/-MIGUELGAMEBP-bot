@@ -37,6 +37,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "lojaserver",
+    "Loja do servidor: cargos e itens que a staff cria pelo site.",
+    0
+   ],
+   [
     "comprar",
     "Compra um item da loja.",
     0
