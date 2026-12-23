@@ -42,6 +42,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "missoes",
+    "Missões diárias e conquistas com recompensa em moedas.",
+    0
+   ],
+   [
     "comprar",
     "Compra um item da loja.",
     0
