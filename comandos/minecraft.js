@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, MessageFlags } = require("discord.js");
+const { SlashCommandBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 
 const emojis = require("../emojis.js");
 const { cartao, enviarV2 } = require("../v2.js");
@@ -77,6 +77,46 @@ async function perfilVinculo(guild, usuario) {
     }));
 }
 
+// ---------- controle do servidor (só quem está vinculado E é OP no jogo) ----------
+
+const botoesParar = (off = false) => new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId("mc_parar_sim").setLabel("Parar o servidor").setEmoji("🛑").setStyle(ButtonStyle.Danger).setDisabled(off),
+    new ButtonBuilder().setCustomId("mc_parar_nao").setLabel("Cancelar").setStyle(ButtonStyle.Secondary).setDisabled(off));
+
+function textoResultado(r, tipo) {
+    if (r.erro) return `${emojis.erro} ${r.erro}`;
+
+    return `${emojis.check} ${r.mensagem ? mc.escapar(r.mensagem) : tipo === "parar" ? "O servidor vai parar." : "Comando enviado."}`;
+}
+
+// `enviar(dados)` responde (privado no slash) e devolve a mensagem; `editar(dados)` atualiza essa resposta
+async function pedirParar(guild, user, enviar, editar) {
+    if (!guild) return enviar({ content: `${emojis.erro} Use este comando dentro de um servidor.` });
+
+    const msg = await enviar({ content: "🛑 Tem certeza que quer **parar o servidor**? Quem está jogando será desconectado. Para ligar de novo, só pelo site da hospedagem.", components: [botoesParar()] });
+
+    if (!msg || typeof msg.createMessageComponentCollector !== "function") return;
+
+    const coletor = msg.createMessageComponentCollector({ filter: i => i.user.id === user.id && ["mc_parar_sim", "mc_parar_nao"].includes(i.customId), time: 30000, max: 1 });
+
+    coletor.on("collect", async i => {
+        if (i.customId === "mc_parar_nao") return i.update({ content: "Cancelado.", components: [] });
+
+        await i.update({ content: "⏳ Enviando o pedido ao servidor…", components: [] });
+        await editar({ content: textoResultado(await mc.pedirAcao(guild, user.id, "parar"), "parar"), components: [] });
+    });
+
+    coletor.on("end", (_, motivo) => { if (motivo === "time") editar({ content: "⌛ Pedido expirado.", components: [] }).catch(() => { }); });
+}
+
+async function pedirComando(guild, user, texto) {
+    if (!guild) return { content: `${emojis.erro} Use este comando dentro de um servidor.` };
+
+    const r = await mc.pedirAcao(guild, user.id, "comando", texto);
+
+    return { content: textoResultado(r, "comando") };
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("minecraft")
@@ -97,6 +137,13 @@ module.exports = {
             .setName("desvincular")
             .setDescription("Remove o vínculo entre seu Discord e o Minecraft."))
         .addSubcommand(s => s
+            .setName("parar")
+            .setDescription("Para o servidor de Minecraft (só para quem está vinculado e é OP no jogo)."))
+        .addSubcommand(s => s
+            .setName("comando")
+            .setDescription("Executa um comando no servidor (só para quem está vinculado e é OP no jogo).")
+            .addStringOption(o => o.setName("texto").setDescription("Comando, sem a barra. Ex.: whitelist add Nick").setRequired(true).setMaxLength(200)))
+        .addSubcommand(s => s
             .setName("perfil")
             .setDescription("Mostra qual conta do Minecraft está vinculada a alguém.")
             .addUserOption(o => o.setName("usuario").setDescription("Quem consultar (vazio = você)"))),
@@ -104,6 +151,19 @@ module.exports = {
     async execute(interaction) {
         try {
             const sub = interaction.options.getSubcommand();
+
+            if (sub === "parar") {
+                return await pedirParar(interaction.guild, interaction.user,
+                    async d => { await interaction.reply({ ...d, flags: MessageFlags.Ephemeral }); return interaction.fetchReply(); },
+                    d => interaction.editReply(d));
+            }
+
+            if (sub === "comando") {
+                await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+                return await interaction.editReply(await pedirComando(interaction.guild, interaction.user, interaction.options.getString("texto")));
+            }
+
             const privado = sub === "vincular" || sub === "desvincular";
 
             await interaction.deferReply(privado ? { flags: MessageFlags.Ephemeral } : {});
@@ -137,10 +197,18 @@ module.exports = {
                 return await message.channel.send(await vincularConta(message.guild, message.author.id, valor));
             }
 
+            if (/^parar$/i.test(sub || "")) {
+                let resposta = null;
+
+                return await pedirParar(message.guild, message.author, async d => (resposta = await message.reply(d)), d => resposta.edit(d));
+            }
+
+            if (/^comando$/i.test(sub || "")) return await message.reply(await pedirComando(message.guild, message.author, args.slice(1).join(" ")));
+
             if (/^desvincular$/i.test(sub || "")) return await message.reply(await desvincularConta(message.guild, message.author.id));
             if (/^perfil$/i.test(sub || "")) return await message.reply(await perfilVinculo(message.guild, message.mentions.users.first() || message.author));
 
-            await message.reply({ content: "⛏️ Use `'minecraft status [ip]`, `skin nick`, `vincular codigo`, `desvincular` ou `perfil [@pessoa]`." });
+            await message.reply({ content: "⛏️ Use `'minecraft status [ip]`, `skin nick`, `vincular codigo`, `desvincular`, `perfil [@pessoa]`, `parar` ou `comando texto` (os dois últimos só para OP vinculado)." });
         } catch (erro) {
             console.error("❌ Erro no comando minecraft por prefixo:", erro);
         }
