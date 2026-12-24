@@ -3137,6 +3137,10 @@ async function secaoMinecraft(id, alvo) {
   cargoVinculo.value = c.cargoVinculo || "";
   const ponte = el("input", { type: "checkbox" });
   ponte.checked = !!c.ponte;
+  const controle = el("input", { type: "checkbox" });
+  controle.checked = !!c.controle;
+  const avisoOnline = el("input", { type: "checkbox" });
+  avisoOnline.checked = !!c.avisoOnline;
 
   const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
 
@@ -3146,7 +3150,7 @@ async function secaoMinecraft(id, alvo) {
     try {
       const eventos = Object.fromEntries(caixas.map(l => { const i = l.querySelector("input"); return [i.value, i.checked]; }));
 
-      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, ponte: ponte.checked, cargoVinculo: cargoVinculo.value, eventos }) });
+      await chamar(base, { method: "PUT", body: JSON.stringify({ ip: ip.value.trim(), nome: nome.value.trim(), links: linhasLinks.map(l => ({ rotulo: l.rotulo.value, url: l.url.value })), canalStatus: canalStatus.value, canalLog: canalLog.value, ponte: ponte.checked, controle: controle.checked, avisoOnline: avisoOnline.checked, cargoVinculo: cargoVinculo.value, eventos }) });
       aviso("Salvo ✓");
     } catch (e) {
       aviso(e.message, true);
@@ -3201,6 +3205,8 @@ async function secaoMinecraft(id, alvo) {
     campo("Canal do log", canalLog),
     el("div", { class: "campo" }, el("b", {}, "Eventos que aparecem no log"), ...caixas),
     el("label", { class: "legenda", style: "display:block" }, ponte, " 🔁 Chat de duas vias: o que as pessoas escrevem no canal do log aparece no chat do jogo (como [Discord] nome: texto)."),
+    el("label", { class: "legenda", style: "display:block" }, controle, " 🛑 Controle pelo Discord: permite /minecraft parar e /minecraft comando. Só funciona para quem vinculou a conta E é OP no servidor do Minecraft (o plugin confere lá dentro). Precisa do plugin atualizado."),
+    el("label", { class: "legenda", style: "display:block" }, avisoOnline, " 🟢 Avisar no canal (status ou log) quando o servidor ficar online."),
     el("p", { class: "legenda" }, c.pluginVisto && Date.now() - c.pluginVisto < 60000 ? "🟢 Plugin conectado agora." : "⚪ O plugin ainda não falou com o bot (ou está desligado)."),
     el("h3", {}, "🔗 Vincular conta"),
     el("p", { class: "legenda" }, `No jogo a pessoa digita /vincular e recebe um código; no Discord ela usa /minecraft vincular com esse código. Contas vinculadas: ${d.vinculados || 0}.`),
