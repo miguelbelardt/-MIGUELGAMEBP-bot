@@ -587,6 +587,24 @@ function tratar(req, res) {
             return res.end(r.linhas.join("\n"));
         }
 
+        if (caminho === "/api/minecraft/acoes" && req.method === "GET") {
+            const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const r = await minecraft.buscarAcoes(token);
+
+            if (r.erro) return json(res, r.status, { erro: r.erro });
+
+            res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+
+            return res.end(r.linhas.join("\n"));
+        }
+
+        if (caminho === "/api/minecraft/acoes" && req.method === "POST") {
+            const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const r = await minecraft.resultadoAcao(token, await lerCorpo(req, 4 * 1024));
+
+            return json(res, r.status, r.erro ? { erro: r.erro } : { ok: true });
+        }
+
         if (caminho === "/api/minecraft/vincular" && req.method === "POST") {
             const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
             const corpo = await lerCorpo(req, 2 * 1024);

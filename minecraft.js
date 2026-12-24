@@ -59,7 +59,7 @@ function prepararTabela() {
                 UNIQUE KEY uq_uuid (guild_id, uuid)
             )
         `)).then(async () => {
-            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0", "cargo_vinculo VARCHAR(30) NULL"]) {
+            for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0", "cargo_vinculo VARCHAR(30) NULL", "controle TINYINT NOT NULL DEFAULT 0", "aviso_online TINYINT NOT NULL DEFAULT 0"]) {
                 try {
                     await mysqlPool.query(`ALTER TABLE minecraft_servidor ADD COLUMN ${coluna}`);
                 } catch (e) {
@@ -127,6 +127,8 @@ function linhaParaConfig(l) {
         canalLog: l?.canal_log || "",
         ponte: !!l?.ponte,
         cargoVinculo: l?.cargo_vinculo || "",
+        controle: !!l?.controle,
+        avisoOnline: !!l?.aviso_online,
         pluginVisto: l?.guild_id ? (vistoEm.get(l.guild_id) || 0) : 0,
         eventos: lerEventos(l?.eventos),
         temToken: !!l?.token_hash
@@ -178,6 +180,8 @@ async function salvar(guild, corpo) {
     if (vl.erro) return { erro: vl.erro };
 
     const ponte = !!corpo.ponte;
+    const controle = !!corpo.controle;
+    const avisoOnline = !!corpo.avisoOnline;
     const cargoVinculo = corpo.cargoVinculo ? String(corpo.cargoVinculo) : "";
 
     if (cargoVinculo) {
@@ -197,6 +201,8 @@ async function salvar(guild, corpo) {
 
     if (ponte && !canalLog) return { erro: "Escolha o canal do log para usar o chat de duas vias (é nele que as mensagens são lidas)." };
 
+    if (avisoOnline && !canalStatus && !canalLog) return { erro: "Para avisar quando o servidor ligar, escolha o canal do painel de status ou do log." };
+
     if (canalStatus && !ip) return { erro: "Informe o IP do servidor para usar o painel de status." };
 
     const eventos = lerEventos(JSON.stringify(corpo.eventos || {}));
@@ -208,12 +214,13 @@ async function salvar(guild, corpo) {
     const manterMsg = antes && antes.canal_status === (canalStatus || null);
 
     await mysqlPool.query(
-        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links, ponte, cargo_vinculo)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO minecraft_servidor (guild_id, ip, canal_status, canal_log, eventos, nome, links, ponte, cargo_vinculo, controle, aviso_online)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE ip = VALUES(ip), canal_status = VALUES(canal_status),
             canal_log = VALUES(canal_log), eventos = VALUES(eventos),
-            nome = VALUES(nome), links = VALUES(links), ponte = VALUES(ponte), cargo_vinculo = VALUES(cargo_vinculo)`,
-        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links), ponte ? 1 : 0, cargoVinculo || null]
+            nome = VALUES(nome), links = VALUES(links), ponte = VALUES(ponte), cargo_vinculo = VALUES(cargo_vinculo),
+            controle = VALUES(controle), aviso_online = VALUES(aviso_online)`,
+        [guild.id, ip || null, canalStatus || null, canalLog || null, JSON.stringify(eventos), nome || null, JSON.stringify(vl.links), ponte ? 1 : 0, cargoVinculo || null, controle ? 1 : 0, avisoOnline ? 1 : 0]
     );
 
     if (!manterMsg) await mysqlPool.query("UPDATE minecraft_servidor SET msg_status = NULL WHERE guild_id = ?", [guild.id]);
@@ -434,6 +441,183 @@ function iniciar(client) {
     carregarPontes().catch(e => console.error("❌ Chat de duas vias do Minecraft:", e.message));
     setTimeout(() => varrerPaineis(client), 30 * 1000);
     setInterval(() => varrerPaineis(client), INTERVALO_PAINEL_MS);
+    setInterval(() => varrerAvisos(client), 60 * 1000);
+}
+
+
+// ---------- controle do servidor pelo Discord (parar / comando) ----------
+// O bot NÃO executa nada sozinho: ele coloca o pedido numa fila e o PLUGIN, dentro do
+// servidor, confere se o jogador vinculado é OP de verdade antes de executar.
+
+const acoesFila = new Map();       // guild_id -> [{ id, uuid, tipo, texto, em }]
+const acoesPendentes = new Map();  // id -> { resolver, timer }
+const ultimaAcao = new Map();      // guild_id -> timestamp
+const ESPERA_ACAO_MS = 5000;
+const TEMPO_RESPOSTA_MS = 10000;
+const PLUGIN_ATIVO_MS = 30000;
+
+function limparComando(bruto) {
+    let t = String(bruto || "").trim().replace(/^\/+/, "");
+
+    if (!t) return { erro: "Escreva o comando. Exemplo: `whitelist add Nick`." };
+    if (t.length > 200) return { erro: "Comando muito longo (máximo 200 letras)." };
+    if (/[\u0000-\u001f\u007f]/.test(t)) return { erro: "O comando não pode ter quebras de linha." };
+    if (/^stop\b/i.test(t)) return { erro: "Para desligar o servidor use `/minecraft parar`." };
+
+    return { texto: t };
+}
+
+async function pedirAcao(guild, userId, tipo, bruto, agora = Date.now()) {
+    if (!["parar", "comando"].includes(tipo)) return { erro: "Ação inválida." };
+
+    const cfg = await ler(guild.id);
+
+    if (!cfg.temToken) return { erro: "O plugin ainda não foi configurado neste servidor (gere o token no site)." };
+    if (!cfg.controle) return { erro: "O controle do servidor pelo Discord está desligado. Quem gerencia o servidor liga isso na aba Minecraft do site." };
+
+    const v = await buscarVinculo(guild.id, userId);
+
+    if (!v) return { erro: "Você precisa vincular sua conta do Minecraft primeiro (`/vincular` no jogo e depois `/minecraft vincular`)." };
+
+    let texto = "";
+
+    if (tipo === "comando") {
+        const c = limparComando(bruto);
+
+        if (c.erro) return c;
+
+        texto = c.texto;
+    }
+
+    if (agora - (vistoEm.get(guild.id) || 0) > PLUGIN_ATIVO_MS) {
+        return { erro: "O servidor parece desligado (ou está com uma versão antiga do plugin). Ligue o servidor e tente de novo." };
+    }
+
+    if (agora - (ultimaAcao.get(guild.id) || 0) < ESPERA_ACAO_MS) return { erro: "Calma! Espere alguns segundos entre as ações." };
+
+    ultimaAcao.set(guild.id, agora);
+
+    const id = crypto.randomBytes(6).toString("hex");
+
+    const resposta = new Promise(resolver => {
+        const timer = setTimeout(() => { acoesPendentes.delete(id); resolver({ erro: "O servidor não respondeu a tempo. Ele pode estar travado ou desligando." }); }, TEMPO_RESPOSTA_MS);
+
+        acoesPendentes.set(id, { resolver, timer });
+    });
+
+    const fila = acoesFila.get(guild.id) || [];
+
+    fila.push({ id, uuid: v.uuid, tipo, texto, em: agora });
+    acoesFila.set(guild.id, fila.slice(-10));
+
+    const r = await resposta;
+
+    if (!r.erro) await avisarLog(guild, `${tipo === "parar" ? "🛑" : "⌨️"} **${escapar(v.nome)}** ${tipo === "parar" ? "parou o servidor" : `executou \`${texto.replace(/`/g, "'")}\``} pelo Discord.`, cfg);
+
+    return r.erro ? r : { ok: true, mensagem: r.mensagem, nome: v.nome, texto };
+}
+
+async function avisarLog(guild, linha, cfg) {
+    const canal = cfg.canalLog && guild.channels.cache.get(cfg.canalLog);
+
+    if (ehCanalDeTexto(canal)) await canal.send({ content: linha, allowedMentions: { parse: [] } }).catch(() => { });
+}
+
+// plugin -> bot: "tem alguma ação para eu fazer?"
+async function buscarAcoes(token) {
+    if (!/^mc_[a-f0-9]{48}$/.test(String(token || ""))) return { status: 401, erro: "Token inválido." };
+
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT guild_id, controle FROM minecraft_servidor WHERE token_hash = ?", [hashToken(token)]);
+
+    if (!l[0]) return { status: 401, erro: "Token inválido." };
+
+    const guildId = l[0].guild_id;
+
+    vistoEm.set(guildId, Date.now());
+
+    if (!l[0].controle) return { status: 200, linhas: [] };
+
+    const agora = Date.now();
+    const fila = (acoesFila.get(guildId) || []).filter(a => agora - a.em < TEMPO_RESPOSTA_MS);
+
+    acoesFila.set(guildId, []);
+
+    return { status: 200, linhas: fila.map(a => `${a.id}\t${a.uuid}\t${a.tipo}\t${a.texto}`) };
+}
+
+// plugin -> bot: resultado ({ id, ok, mensagem })
+async function resultadoAcao(token, corpo) {
+    if (!/^mc_[a-f0-9]{48}$/.test(String(token || ""))) return { status: 401, erro: "Token inválido." };
+
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query("SELECT guild_id FROM minecraft_servidor WHERE token_hash = ?", [hashToken(token)]);
+
+    if (!l[0]) return { status: 401, erro: "Token inválido." };
+
+    const id = String(corpo?.id || "");
+    const p = acoesPendentes.get(id);
+
+    if (!p) return { status: 200, ignorado: true };
+
+    clearTimeout(p.timer);
+    acoesPendentes.delete(id);
+
+    const mensagem = String(corpo?.mensagem || "").slice(0, 300);
+
+    p.resolver(corpo?.ok === true ? { mensagem } : { erro: mensagem || "O servidor recusou a ação." });
+
+    return { status: 200, ok: true };
+}
+
+// ---------- aviso "o servidor ligou" ----------
+
+const ultimoEstado = new Map(); // guild_id -> estado
+const ultimoAviso = new Map();  // guild_id -> timestamp
+
+async function avisarOnline(client, cfg, dados) {
+    const agora = Date.now();
+
+    if (agora - (ultimoAviso.get(cfg.guild_id) || 0) < 2 * 60 * 1000) return;
+
+    const canal = await client.channels.fetch(cfg.canal_status || cfg.canal_log).catch(() => null);
+
+    if (!ehCanalDeTexto(canal)) return;
+
+    ultimoAviso.set(cfg.guild_id, agora);
+
+    await canal.send({
+        content: `🟢 **${escapar(cfg.nome || "O servidor")}** ficou online!${cfg.ip ? ` Entre em \`${cfg.ip}\`` : ""}`,
+        allowedMentions: { parse: [] }
+    }).catch(() => { });
+}
+
+async function varrerAvisos(client) {
+    try {
+        await prepararTabela();
+
+        const [linhas] = await mysqlPool.query("SELECT * FROM minecraft_servidor WHERE aviso_online = 1 AND ip IS NOT NULL");
+
+        for (const cfg of linhas) {
+            if (!client.guilds.cache.has(cfg.guild_id)) continue;
+
+            try {
+                const dados = await consultar(cfg.ip);
+                const antes = ultimoEstado.get(cfg.guild_id);
+
+                ultimoEstado.set(cfg.guild_id, dados.estado);
+
+                // só avisa na TRANSIÇÃO (offline/iniciando -> online); o primeiro valor só serve de referência
+                if (antes && antes !== "online" && dados.estado === "online") await avisarOnline(client, cfg, dados);
+            } catch { /* API fora do ar: tenta no próximo ciclo */ }
+
+            await new Promise(r => setTimeout(r, 1500));
+        }
+    } catch (e) {
+        console.error("❌ Aviso de servidor online:", e.message);
+    }
 }
 
 // ---------- chat de duas vias (Discord -> Minecraft) ----------
@@ -557,6 +741,8 @@ async function registrarEvento(client, token, corpo) {
     const tipo = String(corpo?.tipo || "");
 
     if (!EVENTOS[tipo]) return { status: 400, erro: "Tipo de evento inválido." };
+
+    if (tipo === "inicio" && cfg.aviso_online) avisarOnline(client, cfg, null).catch(() => { });
 
     const eventos = lerEventos(cfg.eventos);
 
@@ -734,6 +920,6 @@ async function perfilJogador(nick) {
 
 module.exports = {
     EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
-    registrarEvento, buscarMensagens, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
-    _teste: { codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
+    registrarEvento, buscarMensagens, pedirAcao, buscarAcoes, resultadoAcao, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
+    _teste: { acoesFila, acoesPendentes, ultimaAcao, vistoEm, limparComando, varrerAvisos, ultimoEstado, ultimoAviso, codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
 };
