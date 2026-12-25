@@ -5,13 +5,18 @@
 // Servidores, embeds, cartões do bot, reações, anexos, edição e DMs.
 // Nunca expõe o token. Todo envio/edição/exclusão fica em `console_log`.
 
-const { ChannelType, PermissionFlagsBits, MessageFlags, MessageType } = require("discord.js");
+const { ChannelType, PermissionFlagsBits, MessageFlags, MessageType, ChannelFlags } = require("discord.js");
 const { mysqlPool } = require("./database/database.js");
 
 const ID = /^\d{15,25}$/;
 const ok = dados => ({ status: 200, dados });
 const erro = (mensagem, status = 400) => ({ status, dados: { erro: mensagem } });
 const TIPOS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
+const THREADS = [ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread].filter(x => x !== undefined);
+const FORUNS = [ChannelType.GuildForum, ChannelType.GuildMedia].filter(x => x !== undefined);
+
+let ultimaBusca = 0;
+const membrosCarregados = new Map(); // guildId -> quando o cache de membros foi carregado
 
 const MAX_ARQUIVOS = 4;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -88,12 +93,18 @@ function permissoes(canal, me) {
     if (!canal.guild) return { ver: true, enviar: true, apagar: false, reagir: true };
 
     const p = canal.permissionsFor(me);
+    const topico = THREADS.includes(canal.type);
+    const gerenciar = !!p?.has(PermissionFlagsBits.ManageThreads);
 
     return {
-        ver: !!p?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]),
-        enviar: !!p?.has(PermissionFlagsBits.SendMessages),
+        ver: !!p?.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory]) && canal.viewable !== false,
+        // em tópicos vale "Enviar em tópicos"; tópico trancado só aceita quem gerencia tópicos
+        enviar: topico
+            ? !!p?.has(PermissionFlagsBits.SendMessagesInThreads) && (!canal.locked || gerenciar)
+            : !!p?.has(PermissionFlagsBits.SendMessages),
         apagar: !!p?.has(PermissionFlagsBits.ManageMessages),
-        reagir: !!p?.has(PermissionFlagsBits.AddReactions)
+        reagir: !!p?.has(PermissionFlagsBits.AddReactions),
+        gerenciar
     };
 }
 
@@ -104,11 +115,11 @@ function listar(client) {
             const me = g.members.me;
 
             const canais = [...g.channels.cache.values()]
-                .filter(c => TIPOS.includes(c.type))
+                .filter(c => TIPOS.includes(c.type) || FORUNS.includes(c.type))
                 .sort((a, b) => (a.parent?.rawPosition ?? -1) - (b.parent?.rawPosition ?? -1) || (a.rawPosition ?? 0) - (b.rawPosition ?? 0))
                 .map(c => ({ c, p: permissoes(c, me) }))
                 .filter(x => x.p.ver)
-                .map(({ c, p }) => ({ id: c.id, nome: c.name, categoria: c.parent?.name || "", enviar: p.enviar, aviso: c.type === ChannelType.GuildAnnouncement }));
+                .map(({ c, p }) => ({ id: c.id, nome: c.name, categoria: c.parent?.name || "", enviar: p.enviar, aviso: c.type === ChannelType.GuildAnnouncement, forum: FORUNS.includes(c.type) }));
 
             return { id: g.id, nome: g.name, icone: g.iconURL({ size: 64, extension: "png" }), canais };
         })
@@ -220,12 +231,17 @@ async function resumo(m, ctx) {
 
 // ---------- canais ----------
 
-async function pegarCanalServidor(client, id) {
+// Canais de texto/anúncio e tópicos; `extras` deixa passar também os fóruns quando a rota precisa
+async function pegarCanalServidor(client, id, extras = []) {
     if (!ID.test(id)) return null;
 
     const c = await client.channels.fetch(id).catch(() => null);
 
-    return c && TIPOS.includes(c.type) ? c : null;
+    return c && (TIPOS.includes(c.type) || THREADS.includes(c.type) || extras.includes(c.type)) ? c : null;
+}
+
+function guildPorId(client, id) {
+    return ID.test(String(id)) ? client.guilds.cache.get(String(id)) || null : null;
 }
 
 async function pegarCanalDM(client, userId) {
@@ -242,9 +258,11 @@ async function pegarCanalDM(client, userId) {
 
 async function lerMensagens(canal, query) {
     const opcoes = { limit: 50 };
-    const depois = query?.get?.("depois"), antes = query?.get?.("antes");
+    const depois = query?.get?.("depois"), antes = query?.get?.("antes"), em = query?.get?.("em");
 
-    if (depois && ID.test(depois)) opcoes.after = depois;
+    // "em" carrega o trecho em volta de uma mensagem (usado pelos resultados da busca)
+    if (em && ID.test(em)) opcoes.around = em;
+    else if (depois && ID.test(depois)) opcoes.after = depois;
     else if (antes && ID.test(antes)) opcoes.before = antes;
 
     const lista = await canal.messages.fetch(opcoes).catch(e => e);
@@ -261,9 +279,10 @@ async function lerMensagens(canal, query) {
 }
 
 async function mensagens(client, canalId, query) {
-    const canal = await pegarCanalServidor(client, canalId);
+    const canal = await pegarCanalServidor(client, canalId, FORUNS);
 
     if (!canal) return erro("Canal não encontrado.", 404);
+    if (FORUNS.includes(canal.type)) return erro("Este canal é um fórum: abra um dos posts para ler as mensagens.");
 
     const p = permissoes(canal, canal.guild.members.me);
 
@@ -271,7 +290,18 @@ async function mensagens(client, canalId, query) {
 
     const r = await lerMensagens(canal, query);
 
-    if (r.status === 200) r.dados.canal = { id: canal.id, nome: canal.name, enviar: p.enviar, apagar: p.apagar, reagir: p.reagir };
+    if (r.status === 200) {
+        r.dados.canal = { id: canal.id, nome: canal.name, guildId: canal.guild.id, enviar: p.enviar, apagar: p.apagar, reagir: p.reagir };
+
+        if (THREADS.includes(canal.type)) {
+            r.dados.canal.topico = {
+                paiId: canal.parentId || canal.parent?.id || null,
+                pai: canal.parent?.name || "",
+                forum: FORUNS.includes(canal.parent?.type),
+                arquivado: !!canal.archived, trancado: !!canal.locked, gerenciar: p.gerenciar
+            };
+        }
+    }
 
     return r;
 }
@@ -337,19 +367,16 @@ function montarArquivos(lista) {
     return { arquivos };
 }
 
-async function enviarPara(canal, usuarioId, corpo, rotulo) {
-    const agora = Date.now();
-
-    if (agora - ultimoEnvio < 1000) return erro("Calma! Espere 1 segundo entre envios.", 429);
-
+// Valida o corpo e monta as opções de envio (compartilhado por mensagens e posts de fórum)
+function montarMensagem(corpo) {
     const texto = String(corpo?.texto || "").trim();
     const emb = montarEmbed(corpo?.embed);
     const arq = montarArquivos(corpo?.arquivos);
 
-    if (emb?.erro) return erro(emb.erro);
-    if (arq.erro) return erro(arq.erro);
-    if (!texto && !emb && !arq.arquivos.length) return erro("Escreva uma mensagem, anexe um arquivo ou monte um embed.");
-    if (texto.length > 2000) return erro("O Discord limita a 2000 caracteres.");
+    if (emb?.erro) return { erro: emb.erro };
+    if (arq.erro) return { erro: arq.erro };
+    if (!texto && !emb && !arq.arquivos.length) return { erro: "Escreva uma mensagem, anexe um arquivo ou monte um embed." };
+    if (texto.length > 2000) return { erro: "O Discord limita a 2000 caracteres." };
 
     const opcoes = {
         // só menciona @everyone/cargos se o dono marcou explicitamente
@@ -360,6 +387,20 @@ async function enviarPara(canal, usuarioId, corpo, rotulo) {
     if (emb?.embed) opcoes.embeds = [emb.embed];
     if (arq.arquivos.length) opcoes.files = arq.arquivos;
 
+    return { opcoes, resumo: texto || (emb ? "[embed]" : "[anexo]") };
+}
+
+async function enviarPara(canal, usuarioId, corpo, rotulo) {
+    const agora = Date.now();
+
+    if (agora - ultimoEnvio < 1000) return erro("Calma! Espere 1 segundo entre envios.", 429);
+
+    const msg = montarMensagem(corpo);
+
+    if (msg.erro) return erro(msg.erro);
+
+    const opcoes = msg.opcoes;
+
     if (corpo?.responderA && ID.test(String(corpo.responderA))) {
         opcoes.reply = { messageReference: String(corpo.responderA), failIfNotExists: false };
     }
@@ -369,7 +410,7 @@ async function enviarPara(canal, usuarioId, corpo, rotulo) {
 
         const m = await canal.send(opcoes);
 
-        await registrar(usuarioId, rotulo, canal, texto || (emb ? "[embed]" : "[anexo]"));
+        await registrar(usuarioId, rotulo, canal, msg.resumo);
 
         return ok({ mensagem: await resumo(m, { buscas: 0 }) });
     } catch (e) {
@@ -484,6 +525,294 @@ async function reagir(canal, usuarioId, msgId, corpo) {
     }
 }
 
+// ---------- tópicos (threads) e fóruns ----------
+
+const cmpId = (a, b) => (BigInt(b || 0) > BigInt(a || 0) ? 1 : BigInt(b || 0) < BigInt(a || 0) ? -1 : 0);
+
+function resumoTopico(t, pai) {
+    const tags = (t.appliedTags || []).map(id => pai?.availableTags?.find(x => x.id === id)?.name).filter(Boolean);
+
+    return {
+        id: t.id, nome: t.name,
+        arquivado: !!t.archived, trancado: !!t.locked, privado: t.type === ChannelType.PrivateThread,
+        fixado: !!(ChannelFlags && t.flags?.has?.(ChannelFlags.Pinned)),
+        mensagens: t.messageCount ?? null, membros: t.memberCount ?? null,
+        criadoEm: t.createdTimestamp || null, ultimaId: t.lastMessageId || null, tags
+    };
+}
+
+async function topicos(client, canalId, query) {
+    const canal = await pegarCanalServidor(client, canalId, FORUNS);
+
+    if (!canal || THREADS.includes(canal.type)) return erro("Canal não encontrado.", 404);
+
+    const p = permissoes(canal, canal.guild.members.me);
+
+    if (!p.ver) return erro("O bot não pode ver esse canal.", 403);
+
+    const arquivados = query?.get?.("arquivados") === "1";
+    let lista;
+
+    try {
+        const r = arquivados
+            ? await canal.threads.fetchArchived({ type: "public", limit: 25 })
+            : await canal.threads.fetchActive();
+
+        lista = [...r.threads.values()];
+    } catch (e) {
+        return erro("Não consegui listar os tópicos: " + e.message, 502);
+    }
+
+    const itens = lista
+        .filter(t => t.viewable !== false)
+        .map(t => resumoTopico(t, canal))
+        .sort((a, b) => Number(b.fixado) - Number(a.fixado) || cmpId(a.ultimaId || a.id, b.ultimaId || b.id));
+
+    return ok({
+        topicos: itens, forum: FORUNS.includes(canal.type), arquivados,
+        enviar: p.enviar, criarTopico: !!canal.permissionsFor(canal.guild.members.me)?.has(PermissionFlagsBits.CreatePublicThreads),
+        tags: (canal.availableTags || []).slice(0, 20).map(t => ({ id: t.id, nome: t.name, emoji: t.emoji?.name || null }))
+    });
+}
+
+// Forum: cria um post (título + primeira mensagem). Canal de texto: cria um tópico público.
+async function novoTopico(client, usuarioId, canalId, corpo) {
+    const canal = await pegarCanalServidor(client, canalId, FORUNS);
+
+    if (!canal || THREADS.includes(canal.type)) return erro("Canal não encontrado.", 404);
+
+    const me = canal.guild.members.me;
+    const p = permissoes(canal, me);
+    const forum = FORUNS.includes(canal.type);
+    const titulo = String(corpo?.titulo || "").trim().slice(0, 100);
+
+    if (!p.ver) return erro("O bot não pode ver esse canal.", 403);
+    if (!titulo) return erro("Dê um título para o tópico.");
+
+    if (forum ? !p.enviar : !canal.permissionsFor(me)?.has(PermissionFlagsBits.CreatePublicThreads)) {
+        return erro(forum ? "O bot não pode criar posts nesse fórum." : "O bot não tem permissão para criar tópicos nesse canal.", 403);
+    }
+
+    const agora = Date.now();
+
+    if (agora - ultimoEnvio < 1000) return erro("Calma! Espere 1 segundo entre envios.", 429);
+
+    try {
+        if (forum) {
+            const msg = montarMensagem(corpo);
+
+            if (msg.erro) return erro(msg.erro);
+
+            const validas = new Set((canal.availableTags || []).map(t => t.id));
+            const tags = (Array.isArray(corpo?.tags) ? corpo.tags : []).map(String).filter(t => validas.has(t)).slice(0, 5);
+
+            ultimoEnvio = agora;
+
+            const t = await canal.threads.create({ name: titulo, message: msg.opcoes, appliedTags: tags });
+
+            await registrar(usuarioId, "post", t, titulo);
+
+            return ok({ topico: { id: t.id, nome: t.name } });
+        }
+
+        ultimoEnvio = agora;
+
+        const t = await canal.threads.create({ name: titulo, autoArchiveDuration: 1440 });
+
+        await registrar(usuarioId, "topico", t, titulo);
+
+        return ok({ topico: { id: t.id, nome: t.name } });
+    } catch (e) {
+        return erro("O Discord recusou: " + e.message, 502);
+    }
+}
+
+async function gerenciarTopico(client, usuarioId, canalId, corpo) {
+    const t = await pegarCanalServidor(client, canalId);
+
+    if (!t || !THREADS.includes(t.type)) return erro("Tópico não encontrado.", 404);
+    if (!permissoes(t, t.guild.members.me).gerenciar) return erro("O bot precisa da permissão Gerenciar tópicos.", 403);
+
+    try {
+        if (typeof corpo?.trancado === "boolean") await t.setLocked(corpo.trancado);
+        if (typeof corpo?.arquivado === "boolean") await t.setArchived(corpo.arquivado);
+
+        await registrar(usuarioId, "topico", t, `${corpo?.arquivado === undefined ? "" : (corpo.arquivado ? "arquivou " : "desarquivou ")}${corpo?.trancado === undefined ? "" : (corpo.trancado ? "trancou" : "destrancou")}`.trim());
+
+        return ok({ ok: true, arquivado: !!t.archived, trancado: !!t.locked });
+    } catch (e) {
+        return erro("Não consegui alterar o tópico: " + e.message, 502);
+    }
+}
+
+// ---------- membros e cargos ----------
+
+// Carrega todos os membros uma vez (a cada 10 min). Em servidor grande só a busca por nome é usada.
+async function carregarMembros(guild) {
+    const t = membrosCarregados.get(guild.id);
+
+    if (t && Date.now() - t < 10 * 60 * 1000) return true;
+    if ((guild.memberCount || 0) > 3000) return false;
+
+    try {
+        await guild.members.fetch();
+        membrosCarregados.set(guild.id, Date.now());
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+const corHex = c => (c && c !== "#000000" ? c : null);
+
+function resumoMembro(m) {
+    return {
+        id: m.id, nome: m.displayName, usuario: m.user.username,
+        avatar: m.displayAvatarURL({ size: 64, extension: "png" }), bot: !!m.user.bot, cor: corHex(m.displayHexColor)
+    };
+}
+
+async function membros(client, guildId, query) {
+    const g = guildPorId(client, guildId);
+
+    if (!g) return erro("Servidor não encontrado.", 404);
+
+    const completo = await carregarMembros(g);
+    const busca = String(query?.get?.("busca") || "").trim().toLowerCase().slice(0, 40);
+    let lista;
+
+    if (busca && !completo) {
+        const r = await g.members.search({ query: busca, limit: 25 }).catch(() => null);
+
+        lista = r ? [...r.values()] : [];
+    } else {
+        lista = [...g.members.cache.values()];
+
+        if (busca) lista = lista.filter(m => m.displayName.toLowerCase().includes(busca) || m.user.username.toLowerCase().includes(busca) || m.id === busca);
+    }
+
+    const MAX = 300;
+    const truncado = lista.length > MAX;
+    const grupos = new Map();
+
+    for (const m of lista.slice(0, MAX)) {
+        const h = m.roles?.hoist;
+        const chave = h ? h.id : (m.user.bot ? "bots" : "membros");
+
+        if (!grupos.has(chave)) grupos.set(chave, { nome: h ? h.name : (m.user.bot ? "Bots" : "Membros"), cor: h ? corHex(h.hexColor) : null, pos: h ? h.position : (m.user.bot ? -2 : -1), membros: [] });
+
+        grupos.get(chave).membros.push(resumoMembro(m));
+    }
+
+    const saida = [...grupos.values()].sort((a, b) => b.pos - a.pos);
+
+    for (const gr of saida) gr.membros.sort((a, b) => a.nome.localeCompare(b.nome));
+
+    return ok({ grupos: saida.map(({ nome, cor, membros: ms }) => ({ nome, cor, membros: ms })), total: g.memberCount || lista.length, completo, truncado });
+}
+
+async function membro(client, guildId, userId) {
+    const g = guildPorId(client, guildId);
+
+    if (!g || !ID.test(String(userId))) return erro("Membro não encontrado.", 404);
+
+    const m = await g.members.fetch(userId).catch(() => null);
+
+    if (!m) return erro("Membro não encontrado.", 404);
+
+    const cargos = [...m.roles.cache.values()]
+        .filter(r => r.id !== g.id)
+        .sort((a, b) => b.position - a.position)
+        .map(r => ({ id: r.id, nome: r.name, cor: corHex(r.hexColor) }));
+
+    return ok({
+        membro: {
+            ...resumoMembro(m), avatar: m.displayAvatarURL({ size: 256, extension: "png" }),
+            apelido: m.nickname || null, globalName: m.user.globalName || null,
+            entrou: m.joinedTimestamp || null, criada: m.user.createdTimestamp || null,
+            impulsiona: m.premiumSinceTimestamp || null, castigoAte: m.communicationDisabledUntilTimestamp || null,
+            dono: g.ownerId === m.id, admin: !!m.permissions?.has(PermissionFlagsBits.Administrator), cargos
+        }
+    });
+}
+
+async function cargos(client, guildId) {
+    const g = guildPorId(client, guildId);
+
+    if (!g) return erro("Servidor não encontrado.", 404);
+
+    await carregarMembros(g);
+
+    const topoBot = g.members.me?.roles?.highest?.position ?? 0;
+
+    const lista = [...g.roles.cache.values()]
+        .filter(r => r.id !== g.id)
+        .sort((a, b) => b.position - a.position)
+        .map(r => ({
+            id: r.id, nome: r.name, cor: corHex(r.hexColor), membros: r.members?.size ?? 0,
+            separado: !!r.hoist, mencionavel: !!r.mentionable, bot: !!r.managed, acimaDoBot: r.position >= topoBot
+        }));
+
+    return ok({ cargos: lista });
+}
+
+// ---------- busca ----------
+
+// A API de bots não tem "buscar mensagens"; então lemos até 500 mensagens recentes e filtramos aqui.
+async function buscar(canal, query) {
+    const q = String(query?.get?.("q") || "").trim().toLowerCase().slice(0, 100);
+    const autor = String(query?.get?.("autor") || "").trim().toLowerCase().slice(0, 50);
+    const tem = ["link", "anexo", "embed"].includes(query?.get?.("tem")) ? query.get("tem") : "";
+
+    if (!q && !autor && !tem) return erro("Digite algo para buscar.");
+    if (canal.guild && !permissoes(canal, canal.guild.members.me).ver) return erro("O bot não pode ver esse canal.", 403);
+
+    const agora = Date.now();
+
+    if (agora - ultimaBusca < 2000) return erro("Calma! Espere 2 segundos entre buscas.", 429);
+
+    ultimaBusca = agora;
+
+    const textoDe = m => [m.content, ...m.embeds.flatMap(e => [e.title, e.description, ...(e.fields || []).map(f => `${f.name} ${f.value}`)])].filter(Boolean).join(" ").toLowerCase();
+
+    const bate = m => {
+        if (q && !textoDe(m).includes(q)) return false;
+        if (autor && !`${m.member?.displayName || ""} ${m.author.username} ${m.author.globalName || ""}`.toLowerCase().includes(autor)) return false;
+        if (tem === "link" && !/https?:\/\//i.test(m.content || "")) return false;
+        if (tem === "anexo" && !m.attachments.size) return false;
+        if (tem === "embed" && !m.embeds.length) return false;
+
+        return true;
+    };
+
+    const achadas = [];
+    let antes = null, lidas = 0;
+
+    for (let i = 0; i < 5; i++) {
+        const lote = await canal.messages.fetch(antes ? { limit: 100, before: antes } : { limit: 100 }).catch(() => null);
+
+        if (!lote || !lote.size) break;
+
+        lidas += lote.size;
+
+        const arr = [...lote.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp);
+
+        for (const m of arr) if (bate(m)) achadas.push(m);
+
+        antes = arr[arr.length - 1].id;
+
+        if (achadas.length >= 50 || lote.size < 100) break;
+    }
+
+    const ctx = { buscas: 0 };
+    const resultados = [];
+
+    for (const m of achadas.slice(0, 50)) resultados.push(await resumo(m, ctx));
+
+    return ok({ resultados, lidas, limite: 500 });
+}
+
 async function historico() {
     await garantirTabelas();
 
@@ -506,6 +835,12 @@ async function rota({ metodo, partes, query, corpo, client, usuarioId }) {
         if (metodo === "GET" && !c) return mensagensDM(client, b, query);
         if (metodo === "POST" && !c) return enviarDM(client, usuarioId, b, corpo);
 
+        if (metodo === "GET" && c === "buscar") {
+            const dm0 = await pegarCanalDM(client, b);
+
+            return dm0 ? buscar(dm0.dm, query) : erro("Conversa não encontrada.", 404);
+        }
+
         const r0 = c ? await pegarCanalDM(client, b) : null;
 
         if (!r0) return erro("Conversa não encontrada.", 404);
@@ -514,10 +849,27 @@ async function rota({ metodo, partes, query, corpo, client, usuarioId }) {
         if (metodo === "DELETE" && c) return apagar(r0.dm, usuarioId, c, client);
     }
 
+    // ----- servidor: membros e cargos -----
+    if (a === "servidor" && b && metodo === "GET") {
+        if (c === "membros" && !d) return membros(client, b, query);
+        if (c === "membros" && d) return membro(client, b, d);
+        if (c === "cargos" && !d) return cargos(client, b);
+    }
+
     // ----- canais de servidor -----
-    if (a && a !== "dm") {
+    if (a && a !== "dm" && a !== "servidor") {
         if (metodo === "GET" && !b) return mensagens(client, a, query);
         if (metodo === "POST" && !b) return enviar(client, usuarioId, a, corpo);
+
+        if (metodo === "GET" && b === "topicos" && !c) return topicos(client, a, query);
+        if (metodo === "POST" && b === "topicos" && !c) return novoTopico(client, usuarioId, a, corpo);
+        if (metodo === "PUT" && b === "topico" && !c) return gerenciarTopico(client, usuarioId, a, corpo);
+
+        if (metodo === "GET" && b === "buscar" && !c) {
+            const alvo = await pegarCanalServidor(client, a);
+
+            return alvo ? buscar(alvo, query) : erro("Canal não encontrado.", 404);
+        }
 
         const canal = b ? await pegarCanalServidor(client, a) : null;
 
@@ -530,4 +882,4 @@ async function rota({ metodo, partes, query, corpo, client, usuarioId }) {
     return erro("Rota não encontrada.", 404);
 }
 
-module.exports = { rota, aoMensagem, _teste: { montarEmbed, montarArquivos, componente, embedJson } };
+module.exports = { rota, aoMensagem, _teste: { montarEmbed, montarArquivos, componente, embedJson, montarMensagem } };
