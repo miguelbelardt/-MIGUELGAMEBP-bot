@@ -478,6 +478,81 @@ h2{font-size:1.8rem;margin-bottom:22px;letter-spacing:-.01em}
 .dc-ico { background: transparent; border: 0; font-size: 1.15rem; padding: 6px; border-radius: 6px; } .dc-ico:hover { background: rgba(78,80,88,.6); }
 .dc-enviar { background: var(--dc-acento); color: #fff; border: 0; border-radius: 6px; padding: 7px 12px; } .dc-enviar:disabled { opacity: .5; }
 .dc-opc { font-size: .75rem; color: var(--dc-suave); }
+
+/* Console: membros, tópicos, fórum e busca */
+.dc-meio { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.dc-col { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.dc[data-forum="1"] .dc-compositor { display: none; }
+.dc-espaco { flex: 1; }
+.dc-topo-nome { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-topo-info { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-ico { flex: none; }
+.dc-ico.ativo { background: rgba(88,101,242,.35); }
+.dc-link-topo { background: transparent; border: 0; color: var(--dc-suave); padding: 2px 6px; border-radius: 6px; max-width: 28%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.dc-link-topo:hover { background: rgba(78,80,88,.4); color: var(--dc-texto); }
+.dc-clicavel { cursor: pointer; } .dc-autor.dc-clicavel:hover { text-decoration: underline; }
+.dc-msg.destaque { animation: dc-flash 2.5s ease-out; }
+@keyframes dc-flash { 0%, 60% { background: rgba(250,166,26,.25); } 100% { background: transparent; } }
+.dc-pulo { display: block; width: calc(100% - 24px); margin: 6px 12px; background: var(--dc-acento); color: #fff; border: 0; border-radius: 6px; padding: 8px; }
+.dc-direita { width: 260px; flex: none; background: var(--dc-lateral); border-left: 1px solid var(--dc-trilho); display: flex; flex-direction: column; min-height: 0; }
+.dc-dir-cab { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid var(--dc-trilho); flex: none; }
+.dc-dir-corpo { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 8px; }
+.dc-abas { display: flex; gap: 4px; padding: 8px 8px 0; flex: none; }
+.dc-aba { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--dc-suave); }
+.dc-aba.ativa { color: #fff; border-color: var(--dc-acento); }
+.dc-busca-linha { padding: 8px; flex: none; }
+.dc-busca-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; flex: none; }
+.dc-busca-linha input, .dc-busca-form input, .dc-busca-form select { width: 100%; box-sizing: border-box; background: var(--dc-trilho); color: var(--dc-texto); border: 0; border-radius: 6px; padding: 8px; font: inherit; }
+.dc-busca-form .dc-mini, .dc-forum-barra .dc-mini, .dc-dir-corpo .dc-mini { padding: 8px 12px; }
+.dc-mini.cinza { background: #4e5058; }
+.dc-largo { width: calc(100% - 16px); margin: 8px; }
+.dc-membro { display: flex; align-items: center; gap: 10px; width: calc(100% - 12px); margin: 1px 6px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.dc-membro:hover, .dc-topico:hover, .dc-res:hover { background: rgba(78,80,88,.4); }
+.dc-membro img { width: 32px; height: 32px; border-radius: 50%; flex: none; }
+.dc-membro-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.dc-cargo { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.dc-cargo small { color: var(--dc-suave); margin-left: auto; white-space: nowrap; }
+.dc-cargo-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-bolinha { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
+.dc-topico, .dc-res, .dc-post { display: flex; flex-direction: column; gap: 2px; width: calc(100% - 12px); margin: 2px 6px; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; box-sizing: border-box; }
+.dc-topico.ativo { background: rgba(78,80,88,.6); }
+.dc-topico small, .dc-post small, .dc-res-txt small { color: var(--dc-suave); }
+.dc-topico-nome { overflow-wrap: anywhere; }
+.dc-res { flex-direction: row; gap: 10px; align-items: flex-start; }
+.dc-res img { width: 32px; height: 32px; border-radius: 50%; flex: none; }
+.dc-res-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.dc-res-txt span { overflow-wrap: anywhere; }
+.dc-forum-barra { display: flex; align-items: center; gap: 6px; padding: 4px 12px; flex-wrap: wrap; }
+.dc-forum-barra .dc-abas { padding: 0; }
+.dc-forum-form { margin: 6px 12px; }
+.dc-post { width: calc(100% - 24px); margin: 6px 12px; background: var(--dc-lateral); padding: 12px; gap: 6px; }
+.dc-post:hover { background: #35373c; }
+.dc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-tag-op { background: var(--dc-trilho); border: 1px solid transparent; border-radius: 10px; padding: 1px 10px; font-size: .78rem; color: var(--dc-texto); }
+button.dc-tag-op.ativa { border-color: var(--dc-acento); background: rgba(88,101,242,.25); }
+.dc-modal { position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.65); display: grid; place-items: center; padding: 12px; }
+.dc-perfil { position: relative; width: min(340px, 100%); max-height: 100%; overflow-y: auto; box-sizing: border-box; background: var(--dc-lateral); border-radius: 12px; padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.dc-perfil-x { position: absolute; right: 8px; top: 8px; }
+.dc-perfil-av { width: 80px; height: 80px; border-radius: 50%; }
+.dc-perfil-nome { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.dc-suave { color: var(--dc-suave); }
+.dc-selos, .dc-cargos-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-perfil-linha { display: flex; flex-direction: column; }
+.dc-perfil-linha small { color: var(--dc-suave); }
+.dc-chip-cargo { display: inline-flex; align-items: center; gap: 6px; background: var(--dc-trilho); border-radius: 6px; padding: 2px 8px; font-size: .8rem; }
+.dc-perfil-acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dc-perfil-acoes .dc-mini { padding: 8px 12px; }
+@media (max-width: 1000px) {
+  .dc-direita { position: absolute; inset: 0; width: auto; z-index: 5; border-left: 0; }
+}
+@media (max-width: 760px) {
+  /* no celular o botão do canal-pai vira só um ícone, para sobrar espaço para o nome do tópico */
+  .dc .dc-link-topo { font-size: 0 !important; max-width: none; padding: 4px 8px; flex: none; }
+  .dc .dc-link-topo::before { content: "⤴"; font-size: 1.1rem; }
+  /* nome do tópico numa segunda linha do cabeçalho, inteiro */
+  .dc .dc-topo:has(.dc-topo-topico) { height: auto; min-height: 48px; flex-wrap: wrap; padding-bottom: 6px; row-gap: 0; }
+  .dc .dc-topo-topico { order: 10; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; padding: 0 2px; }
+}
 @media (max-width: 760px) {
   .dc { grid-template-columns: 56px 1fr; height: calc(100dvh - 190px); }
   .dc .dc-chat { display: none; grid-column: 1 / -1; }
