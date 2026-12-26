@@ -58,6 +58,16 @@ function prepararTabela() {
                 PRIMARY KEY (guild_id, user_id),
                 UNIQUE KEY uq_uuid (guild_id, uuid)
             )
+        `)).then(() => mysqlPool.query(`
+            CREATE TABLE IF NOT EXISTS minecraft_tempo (
+                guild_id VARCHAR(30) NOT NULL,
+                chave VARCHAR(16) NOT NULL,
+                nome VARCHAR(16) NOT NULL,
+                segundos BIGINT NOT NULL DEFAULT 0,
+                sessao_inicio BIGINT NULL,
+                PRIMARY KEY (guild_id, chave),
+                INDEX idx_tempo (guild_id, segundos)
+            )
         `)).then(async () => {
             for (const coluna of ["nome VARCHAR(80) NULL", "links TEXT NULL", "ponte TINYINT NOT NULL DEFAULT 0", "cargo_vinculo VARCHAR(30) NULL", "controle TINYINT NOT NULL DEFAULT 0", "aviso_online TINYINT NOT NULL DEFAULT 0"]) {
                 try {
@@ -742,6 +752,9 @@ async function registrarEvento(client, token, corpo) {
 
     if (!EVENTOS[tipo]) return { status: 400, erro: "Tipo de evento inválido." };
 
+    // Tempo jogado: conta mesmo que o canal de log não esteja configurado.
+    await contarTempo(cfg.guild_id, tipo, corpo?.jogador).catch(e => console.error("❌ Minecraft: erro ao contar tempo jogado:", e?.message || e));
+
     if (tipo === "inicio" && cfg.aviso_online) avisarOnline(client, cfg, null).catch(() => { });
 
     const eventos = lerEventos(cfg.eventos);
@@ -761,6 +774,73 @@ async function registrarEvento(client, token, corpo) {
     await canal.send({ content: linha, allowedMentions: { parse: [] } }).catch(() => { });
 
     return { status: 200, ok: true };
+}
+
+// ---------- tempo jogado ----------
+// "entrada" abre uma sessão, "saida" fecha e soma. Se o servidor cair sem avisar,
+// a sessão aberta é descartada na próxima entrada/início (e nunca vale mais que 12 h).
+
+const MAX_SESSAO_S = 12 * 60 * 60;
+
+async function contarTempo(guildId, tipo, jogador, agora = Date.now()) {
+    const g = String(guildId);
+
+    if (tipo === "inicio") {
+        await mysqlPool.query("UPDATE minecraft_tempo SET sessao_inicio = NULL WHERE guild_id = ?", [g]);
+        return;
+    }
+
+    const fechar = "segundos = segundos + LEAST(?, GREATEST(0, FLOOR((? - sessao_inicio) / 1000))), sessao_inicio = NULL";
+
+    if (tipo === "parada") {
+        await mysqlPool.query(`UPDATE minecraft_tempo SET ${fechar} WHERE guild_id = ? AND sessao_inicio IS NOT NULL`, [MAX_SESSAO_S, agora, g]);
+        return;
+    }
+
+    if (tipo !== "entrada" && tipo !== "saida") return;
+
+    const nome = String(jogador || "").trim();
+
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(nome)) return;
+
+    if (tipo === "entrada") {
+        await mysqlPool.query(
+            `INSERT INTO minecraft_tempo (guild_id, chave, nome, segundos, sessao_inicio) VALUES (?, ?, ?, 0, ?)
+             ON DUPLICATE KEY UPDATE nome = VALUES(nome), sessao_inicio = VALUES(sessao_inicio)`,
+            [g, nome.toLowerCase(), nome, agora]
+        );
+        return;
+    }
+
+    await mysqlPool.query(
+        `UPDATE minecraft_tempo SET ${fechar} WHERE guild_id = ? AND chave = ? AND sessao_inicio IS NOT NULL`,
+        [MAX_SESSAO_S, agora, g, nome.toLowerCase()]
+    );
+}
+
+async function rankingTempo(guildId, limite = 10, agora = Date.now()) {
+    await prepararTabela();
+
+    const [l] = await mysqlPool.query(
+        `SELECT nome, segundos + IF(sessao_inicio IS NULL, 0, LEAST(?, GREATEST(0, FLOOR((? - sessao_inicio) / 1000)))) AS total,
+                sessao_inicio IS NOT NULL AS online
+         FROM minecraft_tempo WHERE guild_id = ?
+         ORDER BY total DESC, nome ASC LIMIT ?`,
+        [MAX_SESSAO_S, agora, String(guildId), Math.min(25, Math.max(1, Number(limite) || 10))]
+    );
+
+    return l.filter(x => Number(x.total) > 0).map(x => ({ nome: x.nome, segundos: Number(x.total), online: Boolean(Number(x.online)) }));
+}
+
+function formatarTempo(segundos) {
+    const s = Math.max(0, Math.floor(Number(segundos) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")}min`;
+    if (m > 0) return `${m}min`;
+
+    return "menos de 1min";
 }
 
 // ---------- vincular conta (Minecraft <-> Discord) ----------
@@ -920,6 +1000,6 @@ async function perfilJogador(nick) {
 
 module.exports = {
     EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
-    registrarEvento, buscarMensagens, pedirAcao, buscarAcoes, resultadoAcao, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
-    _teste: { acoesFila, acoesPendentes, ultimaAcao, vistoEm, limparComando, varrerAvisos, ultimoEstado, ultimoAviso, codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
+    registrarEvento, buscarMensagens, pedirAcao, buscarAcoes, resultadoAcao, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, rankingTempo, formatarTempo, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
+    _teste: { contarTempo, acoesFila, acoesPendentes, ultimaAcao, vistoEm, limparComando, varrerAvisos, ultimoEstado, ultimoAviso, codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
 };

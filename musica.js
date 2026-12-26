@@ -1453,6 +1453,94 @@ function parar({ guild, membro }) {
     };
 }
 
+function validarPosicao(fila, posicao) {
+    const n = Math.round(Number(posicao));
+
+    if (!Number.isFinite(n) || n < 1 || n > fila.faixas.length) {
+        return null;
+    }
+
+    return n;
+}
+
+// Tira uma música da fila (pelo número que aparece em /fila).
+function remover({ guild, membro, posicao }) {
+    const fila = filas.get(guild.id);
+
+    if (!fila || !fila.atual) {
+        return { erro: `${EMOJIS.erro} Não tem nada tocando agora.` };
+    }
+
+    const problema = exigirMesmaCall(membro, fila);
+
+    if (problema) {
+        return { erro: problema };
+    }
+
+    if (fila.faixas.length === 0) {
+        return { erro: `${EMOJIS.erro} Não tem nada na fila para remover.` };
+    }
+
+    const n = validarPosicao(fila, posicao);
+
+    if (!n) {
+        return {
+            erro: `${EMOJIS.erro} Use um número entre **1** e **${fila.faixas.length}** (veja em \`/fila\`).`
+        };
+    }
+
+    const [removida] = fila.faixas.splice(n - 1, 1);
+
+    return {
+        resposta: `🗑️ Tirei **${limpar(removida.titulo)}** da fila.`
+    };
+}
+
+// Pula direto para uma música da fila, descartando as que estavam antes.
+function pularPara({ guild, membro, posicao }) {
+    const fila = filas.get(guild.id);
+
+    if (!fila || !fila.atual) {
+        return { erro: `${EMOJIS.erro} Não tem nada tocando agora.` };
+    }
+
+    const problema = exigirMesmaCall(membro, fila);
+
+    if (problema) {
+        return { erro: problema };
+    }
+
+    if (fila.faixas.length === 0) {
+        return { erro: `${EMOJIS.erro} Não tem nada na fila para onde pular.` };
+    }
+
+    const n = validarPosicao(fila, posicao);
+
+    if (!n) {
+        return {
+            erro: `${EMOJIS.erro} Use um número entre **1** e **${fila.faixas.length}** (veja em \`/fila\`).`
+        };
+    }
+
+    const destino = fila.faixas[n - 1];
+
+    // As músicas antes do destino saem da fila (no loop da fila, vão pro fim).
+    const puladas = fila.faixas.splice(0, n - 1);
+
+    if (fila.loop === "fila") {
+        fila.faixas.push(...puladas);
+    }
+
+    // Mesmo caminho do /skip: o evento "Idle" toca a próxima (o destino).
+    fila.pulando = true;
+    matarProcesso(fila);
+    fila.player.stop(true);
+
+    return {
+        resposta: `⏭️ Pulando para **${limpar(destino.titulo)}**.`
+    };
+}
+
 function verFila({ guild }) {
     const fila = filas.get(guild.id);
 
@@ -1811,6 +1899,8 @@ module.exports = {
     pular,
     parar,
     verFila,
+    remover,
+    pularPara,
     volume,
     loop,
     embaralhar,
