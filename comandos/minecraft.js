@@ -90,10 +90,13 @@ async function perfilVinculo(guild, usuario) {
 
     if (!v) return { content: `${emojis.erro} **${mc.escapar(usuario.username)}** não tem conta do Minecraft vinculada.` };
 
+    const tempo = await mc.tempoDe(guild.id, v.nome).catch(() => null);
+    const linhaTempo = tempo ? `\n⏱️ Tempo jogado: **${mc.formatarTempo(tempo.segundos)}** • #${tempo.posicao} no ranking` : "";
+
     return enviarV2(cartao({
         cor: 0x5BC8FF,
         itens: [
-            { secao: `## ⛏️ ${mc.escapar(v.nome)}\nVinculado a **${mc.escapar(usuario.username)}**\n-# Desde <t:${Math.floor(v.em / 1000)}:D>`, miniatura: `https://mc-heads.net/avatar/${v.uuid}/128` }
+            { secao: `## ⛏️ ${mc.escapar(v.nome)}\nVinculado a **${mc.escapar(usuario.username)}**${linhaTempo}\n-# Desde <t:${Math.floor(v.em / 1000)}:D>`, miniatura: `https://mc-heads.net/avatar/${v.uuid}/128` }
         ]
     }));
 }
