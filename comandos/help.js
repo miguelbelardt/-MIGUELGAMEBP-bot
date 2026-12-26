@@ -45,7 +45,7 @@ const SECOES = [
         emoji: "🎧",
         resumo: "Pesquisar, tocar e controlar músicas",
         comandos: {
-            play: "Toca uma música (nome, link do SoundCloud ou link de áudio).",
+            play: "Toca uma música (nome ou link do YouTube, Spotify, SoundCloud ou áudio).",
             pause: "Pausa a música atual.",
             resume: "Continua a música pausada.",
             skip: "Pula para a próxima música da fila.",
