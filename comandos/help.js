@@ -51,6 +51,8 @@ const SECOES = [
             skip: "Pula para a próxima música da fila.",
             stop: "Para tudo, limpa a fila e sai da call.",
             fila: "Mostra a fila de músicas.",
+            "pular-para": "Pula direto para uma música da fila.",
+            remover: "Tira uma música da fila.",
             tocando: "Mostra a música atual, com barra de progresso e botões.",
             volume: "Muda o volume da música (1 a 200).",
             loop: "Repete a música atual ou a fila toda.",

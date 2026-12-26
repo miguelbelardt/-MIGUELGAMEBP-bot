@@ -24,6 +24,27 @@ async function status(guildId, ipDigitado) {
     }
 }
 
+async function ranking(guild) {
+    if (!guild) return { content: `${emojis.erro} Este comando só funciona dentro de um servidor.` };
+
+    const lista = await mc.rankingTempo(guild.id, 10);
+
+    if (!lista.length) {
+        return { content: "⛏️ Ainda não tenho tempo de jogo registrado. O ranking começa a contar quando o plugin do Zylvekai avisa as entradas e saídas dos jogadores." };
+    }
+
+    const medalhas = ["🥇", "🥈", "🥉"];
+
+    const linhas = lista.map((j, i) =>
+        `${medalhas[i] || `**${i + 1}.**`} **${mc.escapar(j.nome)}** — ${mc.formatarTempo(j.segundos)}${j.online ? " 🟢" : ""}`
+    );
+
+    return {
+        content: `⛏️ **Quem mais jogou no servidor**\n\n${linhas.join("\n")}\n\n-# 🟢 = jogando agora. Conta só a partir de quando o plugin foi instalado.`,
+        allowedMentions: { parse: [] }
+    };
+}
+
 async function skin(nick) {
     let p;
 
@@ -144,6 +165,9 @@ module.exports = {
             .setDescription("Executa um comando no servidor (só para quem está vinculado e é OP no jogo).")
             .addStringOption(o => o.setName("texto").setDescription("Comando, sem a barra. Ex.: whitelist add Nick").setRequired(true).setMaxLength(200)))
         .addSubcommand(s => s
+            .setName("ranking")
+            .setDescription("Mostra quem mais jogou no servidor de Minecraft."))
+        .addSubcommand(s => s
             .setName("perfil")
             .setDescription("Mostra qual conta do Minecraft está vinculada a alguém.")
             .addUserOption(o => o.setName("usuario").setDescription("Quem consultar (vazio = você)"))),
@@ -173,6 +197,7 @@ module.exports = {
             if (sub === "skin") r = await skin(interaction.options.getString("nick"));
             else if (sub === "vincular") r = await vincularConta(interaction.guild, interaction.user.id, interaction.options.getString("codigo"));
             else if (sub === "desvincular") r = await desvincularConta(interaction.guild, interaction.user.id);
+            else if (sub === "ranking") r = await ranking(interaction.guild);
             else if (sub === "perfil") r = await perfilVinculo(interaction.guild, interaction.options.getUser("usuario") || interaction.user);
             else r = await status(interaction.guildId, interaction.options.getString("ip"));
 
@@ -205,10 +230,11 @@ module.exports = {
 
             if (/^comando$/i.test(sub || "")) return await message.reply(await pedirComando(message.guild, message.author, args.slice(1).join(" ")));
 
+            if (/^ranking$/i.test(sub || "")) return await message.reply(await ranking(message.guild));
             if (/^desvincular$/i.test(sub || "")) return await message.reply(await desvincularConta(message.guild, message.author.id));
             if (/^perfil$/i.test(sub || "")) return await message.reply(await perfilVinculo(message.guild, message.mentions.users.first() || message.author));
 
-            await message.reply({ content: "⛏️ Use `'minecraft status [ip]`, `skin nick`, `vincular codigo`, `desvincular`, `perfil [@pessoa]`, `parar` ou `comando texto` (os dois últimos só para OP vinculado)." });
+            await message.reply({ content: "⛏️ Use `'minecraft status [ip]`, `skin nick`, `vincular codigo`, `desvincular`, `perfil [@pessoa]`, `ranking`, `parar` ou `comando texto` (os dois últimos só para OP vinculado)." });
         } catch (erro) {
             console.error("❌ Erro no comando minecraft por prefixo:", erro);
         }
