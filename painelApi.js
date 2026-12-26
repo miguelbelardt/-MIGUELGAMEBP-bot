@@ -648,6 +648,7 @@ function tratar(req, res) {
             return json(res, 200, {
                 config: await minecraft.ler(guild.id),
                 vinculados: await minecraft.contarVinculos(guild.id),
+                ranking: await minecraft.rankingTempo(guild.id, 10).catch(() => []),
                 cargos: [...guild.roles.cache.values()]
                     .filter(c => c.id !== guild.id && !c.managed)
                     .sort((a, b) => b.position - a.position)
