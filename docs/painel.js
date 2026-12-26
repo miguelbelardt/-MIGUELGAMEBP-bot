@@ -3212,8 +3212,16 @@ async function secaoMinecraft(id, alvo) {
     el("p", { class: "legenda" }, `No jogo a pessoa digita /vincular e recebe um código; no Discord ela usa /minecraft vincular com esse código. Contas vinculadas: ${d.vinculados || 0}.`),
     campo("Cargo para quem vincular (opcional)", cargoVinculo, "O bot dá esse cargo ao vincular e tira ao desvincular. O cargo do bot precisa estar acima dele."),
     el("div", { class: "acoes" }, salvar),
+    el("h3", {}, "🏆 Quem mais jogou"),
+    ...(Array.isArray(d.ranking) && d.ranking.length
+      ? [el("p", { class: "legenda" }, "Tempo jogado, somado pelas entradas e saídas que o plugin avisa. É o mesmo ranking do /minecraft ranking. 🟢 = jogando agora."),
+         el("ol", { class: "legenda", style: "margin:0 0 16px 20px" }, ...d.ranking.map(j => {
+           const h = Math.floor(j.segundos / 3600), m = Math.floor((j.segundos % 3600) / 60);
+           return el("li", {}, el("b", {}, j.nome), ` — ${h > 0 ? `${h}h ${String(m).padStart(2, "0")}min` : m > 0 ? `${m}min` : "menos de 1min"}${j.online ? " 🟢" : ""}`);
+         }))]
+      : [el("p", { class: "legenda" }, "Ainda sem dados. O ranking começa a contar quando o plugin avisa as entradas e saídas dos jogadores.")]),
     el("h3", {}, "⬇️ Plugin do log"),
-    el("p", { class: "legenda" }, "Baixe o plugin (Paper/Spigot 1.21), coloque na pasta plugins do seu servidor de Minecraft e ligue o servidor uma vez. Depois gere o token abaixo, cole em plugins/ZylvekaiLog/config.yml e reinicie."),
+    el("p", { class: "legenda" }, "Baixe o plugin (Spigot/Paper 1.12.2 em diante), coloque na pasta plugins do seu servidor de Minecraft e ligue o servidor uma vez. Depois gere o token abaixo, cole em plugins/ZylvekaiLog/config.yml e reinicie."),
     el("div", { class: "acoes-cartao", style: "margin-bottom:16px" }, el("a", { class: "botao botao-pequeno", href: "https://github.com/miguelbelardt/zylvekai-log-plugin/releases/latest/download/ZylvekaiLog.jar", rel: "noopener" }, "⬇️ Baixar ZylvekaiLog.jar")),
     el("h3", {}, "🔑 Token do plugin"),
     el("p", { class: "legenda" }, `O plugin envia os eventos para ${API}/api/minecraft/evento usando este token. Guarde-o em segredo: quem tiver o token consegue postar no seu canal de log.`),
