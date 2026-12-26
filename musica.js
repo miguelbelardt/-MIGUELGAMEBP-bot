@@ -15,7 +15,13 @@ const { spawn, spawnSync } = require("child_process");
 const dns = require("dns").promises;
 const net = require("net");
 
-const { EmbedBuilder, MessageFlags } = require("discord.js");
+const {
+    EmbedBuilder,
+    MessageFlags,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle
+} = require("discord.js");
 
 const {
     joinVoiceChannel,
@@ -551,6 +557,8 @@ function encerrar(guildId, motivo = "") {
 
     clearTimeout(fila.relogioInativo);
 
+    desativarPainel(fila);
+
     fila.faixas = [];
     fila.atual = null;
 
@@ -600,6 +608,325 @@ function avisar(fila, conteudo) {
     ).catch(() => { });
 }
 
+// =====================================================
+// 🎛️ PAINEL DE CONTROLE (botões na mensagem "Tocando agora")
+// =====================================================
+
+const PASSO_VOLUME = 10;
+
+const CICLO_LOOP = { off: "musica", musica: "fila", fila: "off" };
+
+const ROTULO_LOOP = {
+    off: "Loop: desligado",
+    musica: "Loop: música",
+    fila: "Loop: fila"
+};
+
+const clientesOuvindo = new WeakSet();
+
+function estaPausada(fila) {
+    return (
+        fila.player.state.status === AudioPlayerStatus.Paused ||
+        fila.player.state.status === AudioPlayerStatus.AutoPaused
+    );
+}
+
+function embedPainel(fila, faixa = fila.atual) {
+    const pausada = estaPausada(fila);
+
+    return embedFaixa(
+        pausada
+            ? "⏸️ Pausada"
+            : `${EMOJIS.musica} Tocando agora`,
+        faixa,
+        `🔊 Volume: **${fila.volume}%**  •  🔁 Loop: **${NOMES_LOOP[fila.loop]}**\\n` +
+        `📜 Na fila: **${fila.faixas.length}**`
+    );
+}
+
+function linhasPainel(fila) {
+    const pausada = estaPausada(fila);
+
+    const botao = (id, rotulo, emoji, estilo, desligado = false) =>
+        new ButtonBuilder()
+            .setCustomId(`mus:${id}`)
+            .setLabel(rotulo)
+            .setEmoji(emoji)
+            .setStyle(estilo)
+            .setDisabled(desligado);
+
+    return [
+        new ActionRowBuilder().addComponents(
+            pausada
+                ? botao("pausa", "Continuar", "▶️", ButtonStyle.Success)
+                : botao("pausa", "Pausar", "⏸️", ButtonStyle.Primary),
+            botao("pular", "Pular", "⏭️", ButtonStyle.Secondary),
+            botao("parar", "Parar", "⏹️", ButtonStyle.Danger),
+            botao(
+                "loop",
+                ROTULO_LOOP[fila.loop],
+                "🔁",
+                fila.loop === "off"
+                    ? ButtonStyle.Secondary
+                    : ButtonStyle.Success
+            ),
+            botao("embaralhar", "Embaralhar", "🔀", ButtonStyle.Secondary)
+        ),
+        new ActionRowBuilder().addComponents(
+            botao(
+                "menos", "Volume", "🔉", ButtonStyle.Secondary,
+                fila.volume <= 1
+            ),
+            botao(
+                "vol", `${fila.volume}%`, "🔊", ButtonStyle.Secondary, true
+            ),
+            botao(
+                "mais", "Volume", "🔊", ButtonStyle.Secondary,
+                fila.volume >= 200
+            ),
+            botao("fila", "Fila", "📜", ButtonStyle.Secondary)
+        )
+    ];
+}
+
+// Tira os botões da mensagem antiga (música acabou ou mudou).
+function desativarPainel(fila) {
+    const mensagem = fila.painel;
+
+    fila.painel = null;
+
+    if (mensagem) {
+        Promise.resolve(
+            mensagem.edit({ components: [] })
+        ).catch(() => { });
+    }
+}
+
+// Envia a mensagem "Tocando agora" com os botões.
+async function anunciarPainel(fila, faixa) {
+    desativarPainel(fila);
+
+    if (!fila.canalTexto) {
+        return;
+    }
+
+    try {
+        const mensagem =
+            await fila.canalTexto.send({
+                embeds: [embedPainel(fila, faixa)],
+                components: linhasPainel(fila)
+            });
+
+        // A música pode ter mudado enquanto a mensagem era enviada.
+        if (
+            filas.get(fila.guildId) === fila &&
+            fila.atual === faixa &&
+            !fila.painel
+        ) {
+            fila.painel = mensagem;
+        } else {
+            Promise.resolve(
+                mensagem.edit({ components: [] })
+            ).catch(() => { });
+        }
+
+    } catch { }
+}
+
+function ouvirBotoes(client) {
+    if (
+        !client ||
+        typeof client.on !== "function" ||
+        clientesOuvindo.has(client)
+    ) {
+        return;
+    }
+
+    clientesOuvindo.add(client);
+
+    client.on("interactionCreate", interaction => {
+        tratarBotao(interaction).catch(erro => {
+            console.error("❌ Erro no painel de música:", erro);
+        });
+    });
+}
+
+async function responderPrivado(interaction, conteudo) {
+    const payload =
+        typeof conteudo === "string"
+            ? { content: conteudo }
+            : conteudo;
+
+    const dados = { ...payload, flags: MessageFlags.Ephemeral };
+
+    return interaction.deferred || interaction.replied
+        ? interaction.followUp(dados)
+        : interaction.reply(dados);
+}
+
+async function tratarBotao(interaction) {
+    if (
+        !interaction.isButton?.() ||
+        !String(interaction.customId).startsWith("mus:")
+    ) {
+        return;
+    }
+
+    const acao = interaction.customId.slice(4);
+
+    if (!interaction.guild) {
+        return;
+    }
+
+    try {
+        const fila = filas.get(interaction.guild.id);
+        const mensagem = interaction.message;
+
+        // Painel de uma música que já passou.
+        const velho =
+            !fila ||
+            !fila.atual ||
+            (fila.painel && fila.painel.id !== mensagem?.id);
+
+        if (velho) {
+            await interaction.update({ components: [] }).catch(() => { });
+
+            return responderPrivado(
+                interaction,
+                `${EMOJIS.erro} Esse painel é de uma música que já passou.`
+            );
+        }
+
+        if (!fila.painel) {
+            fila.painel = mensagem;
+        }
+
+        const problema =
+            exigirMesmaCall(interaction.member, fila);
+
+        if (problema) {
+            return responderPrivado(interaction, problema);
+        }
+
+        const contexto = {
+            guild: interaction.guild,
+            membro: interaction.member
+        };
+
+        if (acao === "pausa") {
+            const r = estaPausada(fila)
+                ? retomar(contexto)
+                : pausar(contexto);
+
+            if (r.erro) {
+                return responderPrivado(interaction, r.erro);
+            }
+
+            return interaction.update({
+                embeds: [embedPainel(fila)],
+                components: linhasPainel(fila)
+            });
+        }
+
+        if (acao === "loop") {
+            const r = loop({ ...contexto, modo: CICLO_LOOP[fila.loop] });
+
+            if (r.erro) {
+                return responderPrivado(interaction, r.erro);
+            }
+
+            return interaction.update({
+                embeds: [embedPainel(fila)],
+                components: linhasPainel(fila)
+            });
+        }
+
+        if (acao === "menos" || acao === "mais") {
+            if (fila.mudandoVolume) {
+                return responderPrivado(
+                    interaction,
+                    `${EMOJIS.relogio} Já estou ajustando o volume, espere um instante.`
+                );
+            }
+
+            const novo = Math.min(
+                200,
+                Math.max(
+                    1,
+                    fila.volume +
+                    (acao === "mais" ? PASSO_VOLUME : -PASSO_VOLUME)
+                )
+            );
+
+            await interaction.deferUpdate();
+
+            fila.mudandoVolume = true;
+
+            let r;
+
+            try {
+                r = await volume({ ...contexto, valor: novo });
+            } finally {
+                fila.mudandoVolume = false;
+            }
+
+            if (r.erro) {
+                return responderPrivado(interaction, r.erro);
+            }
+
+            if (filas.get(interaction.guild.id) !== fila || !fila.atual) {
+                return;
+            }
+
+            return interaction.editReply({
+                embeds: [embedPainel(fila)],
+                components: linhasPainel(fila)
+            });
+        }
+
+        if (acao === "parar") {
+            const r = parar(contexto);
+
+            if (r.erro) {
+                return responderPrivado(interaction, r.erro);
+            }
+
+            await interaction.update({ components: [] });
+
+            return interaction.followUp({
+                content:
+                    `⏹️ **${limpar(interaction.member.displayName || interaction.user.username)}** parou a música, limpou a fila e eu saí da call.`
+            });
+        }
+
+        const simples = {
+            pular,
+            embaralhar,
+            fila: verFila
+        }[acao];
+
+        if (!simples) {
+            return;
+        }
+
+        const r = simples(contexto);
+
+        if (r.erro) {
+            return responderPrivado(interaction, r.erro);
+        }
+
+        return responderPrivado(interaction, r.resposta);
+
+    } catch (erro) {
+        console.error("❌ Erro num botão de música:", erro);
+
+        await responderPrivado(
+            interaction,
+            `${EMOJIS.erro} Não foi possível usar esse botão agora.`
+        ).catch(() => { });
+    }
+}
+
 function agendarSaida(fila) {
     clearTimeout(fila.relogioInativo);
 
@@ -620,6 +947,7 @@ async function tocarProxima(fila, anunciar = true, inicioMs = 0) {
 
     if (!proxima) {
         fila.atual = null;
+        desativarPainel(fila);
         agendarSaida(fila);
         return;
     }
@@ -721,17 +1049,7 @@ async function tocarProxima(fila, anunciar = true, inicioMs = 0) {
         fila.player.play(recurso);
 
         if (anunciar) {
-            avisar(
-                fila,
-                {
-                    embeds: [
-                        embedFaixa(
-                            `${EMOJIS.musica} Tocando agora`,
-                            proxima
-                        )
-                    ]
-                }
-            );
+            anunciarPainel(fila, proxima);
         }
 
     } catch (erro) {
@@ -770,6 +1088,8 @@ function criarFila(guild, membro, canalTexto) {
 
     connection.subscribe(player);
 
+    ouvirBotoes(guild.client);
+
     const fila = {
         guildId: guild.id,
         canalVozId: canalDeVoz.id,
@@ -784,7 +1104,9 @@ function criarFila(guild, membro, canalTexto) {
         volume: 100,
         loop: "off",
         inicioMs: 0,
-        pulando: false
+        pulando: false,
+        painel: null,
+        mudandoVolume: false
     };
 
     // Terminou uma faixa: toca a próxima.
@@ -995,14 +1317,39 @@ async function tocar({ guild, membro, canalTexto, consulta }) {
         // A mensagem "Tocando agora" é a própria resposta do comando.
         await tocarProxima(fila, false);
 
+        if (fila.atual !== descoberta.faixa) {
+            // Falhou ao iniciar (o erro já foi avisado no canal).
+            return {
+                resposta: {
+                    embeds: [
+                        embedFaixa(
+                            `${EMOJIS.musica} Tocando agora`,
+                            descoberta.faixa
+                        )
+                    ]
+                }
+            };
+        }
+
         return {
             resposta: {
-                embeds: [
-                    embedFaixa(
-                        `${EMOJIS.musica} Tocando agora`,
-                        descoberta.faixa
-                    )
-                ]
+                embeds: [embedPainel(fila, descoberta.faixa)],
+                components: linhasPainel(fila)
+            },
+            // Guarda a mensagem enviada: é o painel desta música.
+            aoEnviar: mensagem => {
+                if (
+                    mensagem &&
+                    filas.get(fila.guildId) === fila &&
+                    fila.atual === descoberta.faixa
+                ) {
+                    desativarPainel(fila);
+                    fila.painel = mensagem;
+                } else if (mensagem?.edit) {
+                    Promise.resolve(
+                        mensagem.edit({ components: [] })
+                    ).catch(() => { });
+                }
             }
         };
     }
@@ -1375,9 +1722,16 @@ async function rodarSlash(interaction, acao, extra = {}, demorado = false) {
                 ? { content: resultado.resposta }
                 : resultado.resposta;
 
-        return demorado
-            ? interaction.editReply(payload)
-            : interaction.reply(payload);
+        const enviada =
+            demorado
+                ? await interaction.editReply(payload)
+                : await interaction.reply(payload);
+
+        if (resultado.aoEnviar) {
+            resultado.aoEnviar(enviada);
+        }
+
+        return enviada;
 
     } catch (erro) {
         console.error(
@@ -1422,11 +1776,18 @@ async function rodarPrefixo(message, acao, extra = {}) {
             return message.reply(resultado.erro);
         }
 
-        return message.reply(
-            typeof resultado.resposta === "string"
-                ? { content: resultado.resposta }
-                : resultado.resposta
-        );
+        const enviada =
+            await message.reply(
+                typeof resultado.resposta === "string"
+                    ? { content: resultado.resposta }
+                    : resultado.resposta
+            );
+
+        if (resultado.aoEnviar) {
+            resultado.aoEnviar(enviada);
+        }
+
+        return enviada;
 
     } catch (erro) {
         console.error(
@@ -1454,6 +1815,8 @@ module.exports = {
     loop,
     embaralhar,
     tocando,
+
+    tratarBotao,
 
     // para testes
     _teste: {
