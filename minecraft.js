@@ -832,6 +832,31 @@ async function rankingTempo(guildId, limite = 10, agora = Date.now()) {
     return l.filter(x => Number(x.total) > 0).map(x => ({ nome: x.nome, segundos: Number(x.total), online: Boolean(Number(x.online)) }));
 }
 
+async function tempoDe(guildId, nome, agora = Date.now()) {
+    await prepararTabela();
+
+    const chave = String(nome || "").toLowerCase();
+    const total = "segundos + IF(sessao_inicio IS NULL, 0, LEAST(?, GREATEST(0, FLOOR((? - sessao_inicio) / 1000))))";
+
+    const [l] = await mysqlPool.query(
+        `SELECT ${total} AS total FROM minecraft_tempo WHERE guild_id = ? AND chave = ?`,
+        [MAX_SESSAO_S, agora, String(guildId), chave]
+    );
+
+    if (!l[0]) return null;
+
+    const segundos = Number(l[0].total);
+
+    if (segundos <= 0) return null;
+
+    const [p] = await mysqlPool.query(
+        `SELECT COUNT(*) AS n FROM minecraft_tempo WHERE guild_id = ? AND ${total} > ?`,
+        [String(guildId), MAX_SESSAO_S, agora, segundos]
+    );
+
+    return { segundos, posicao: Number(p[0]?.n || 0) + 1 };
+}
+
 function formatarTempo(segundos) {
     const s = Math.max(0, Math.floor(Number(segundos) || 0));
     const h = Math.floor(s / 3600);
@@ -1000,6 +1025,6 @@ async function perfilJogador(nick) {
 
 module.exports = {
     EVENTOS, ler, salvar, gerarToken, removerToken, consultar, cartaoStatus, atualizarPainel,
-    registrarEvento, buscarMensagens, pedirAcao, buscarAcoes, resultadoAcao, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, rankingTempo, formatarTempo, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
+    registrarEvento, buscarMensagens, pedirAcao, buscarAcoes, resultadoAcao, gerarCodigoVinculo, vincular, desvincular, buscarVinculo, contarVinculos, rankingTempo, tempoDe, formatarTempo, aoMensagem, perfilJogador, iniciar, ipValido, escapar,
     _teste: { contarTempo, acoesFila, acoesPendentes, ultimaAcao, vistoEm, limparComando, varrerAvisos, ultimoEstado, ultimoAviso, codigos, canaisPonte, filas, rede, cacheStatus, janelas, montarLinha, hashToken, varrerPaineis }
 };

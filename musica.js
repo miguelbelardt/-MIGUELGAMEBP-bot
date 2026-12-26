@@ -556,6 +556,7 @@ function encerrar(guildId, motivo = "") {
     }
 
     clearTimeout(fila.relogioInativo);
+    clearTimeout(fila.relogioVazio);
 
     desativarPainel(fila);
 
@@ -623,6 +624,75 @@ const ROTULO_LOOP = {
 };
 
 const clientesOuvindo = new WeakSet();
+const clientesOuvindoCall = new WeakSet();
+
+// Se todo mundo sair da call, o bot espera um pouco e vai embora.
+const TEMPO_CALL_VAZIA = 60 * 1000;
+
+function pessoasNaCall(fila, guild) {
+    const canal = guild?.channels?.cache?.get(fila.canalVozId);
+
+    if (!canal?.members) {
+        return null;
+    }
+
+    return canal.members.filter(m => !m.user?.bot).size;
+}
+
+function vigiarCall(client) {
+    if (
+        !client ||
+        typeof client.on !== "function" ||
+        clientesOuvindoCall.has(client)
+    ) {
+        return;
+    }
+
+    clientesOuvindoCall.add(client);
+
+    client.on("voiceStateUpdate", (antigo, novo) => {
+        const guild = novo?.guild || antigo?.guild;
+        const fila = guild && filas.get(guild.id);
+
+        if (!fila) {
+            return;
+        }
+
+        const pessoas = pessoasNaCall(fila, guild);
+
+        if (pessoas === null) {
+            return;
+        }
+
+        if (pessoas > 0) {
+            clearTimeout(fila.relogioVazio);
+            fila.relogioVazio = null;
+            return;
+        }
+
+        if (fila.relogioVazio) {
+            return;
+        }
+
+        fila.relogioVazio = setTimeout(() => {
+            fila.relogioVazio = null;
+
+            if (
+                filas.get(guild.id) !== fila ||
+                pessoasNaCall(fila, guild) !== 0
+            ) {
+                return;
+            }
+
+            avisar(
+                fila,
+                `👋 Todo mundo saiu da call, então parei a música e saí também.`
+            );
+
+            encerrar(guild.id, "call vazia");
+        }, TEMPO_CALL_VAZIA);
+    });
+}
 
 function estaPausada(fila) {
     return (
@@ -1089,6 +1159,7 @@ function criarFila(guild, membro, canalTexto) {
     connection.subscribe(player);
 
     ouvirBotoes(guild.client);
+    vigiarCall(guild.client);
 
     const fila = {
         guildId: guild.id,
