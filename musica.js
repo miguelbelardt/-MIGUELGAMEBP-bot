@@ -2,9 +2,9 @@
 // 🎵 MOTOR DE MÚSICA
 // =====================================================
 // Usado pelos comandos /play, /pause, /resume, /skip, /stop e
-// /fila. Toca músicas do SoundCloud (busca por nome ou link) e
-// links diretos de arquivos de áudio. YouTube e Spotify NÃO são
-// suportados.
+// /fila. Toca músicas do YouTube (busca por nome ou link, via
+// yt-dlp), do SoundCloud, links de músicas do Spotify (toca a versão
+// do YouTube) e links diretos de arquivos de áudio.
 //
 // Precisa do ffmpeg no servidor. O bot procura, nesta ordem:
 //   1) a variável FFMPEG_PATH
@@ -14,6 +14,9 @@
 const { spawn, spawnSync } = require("child_process");
 const dns = require("dns").promises;
 const net = require("net");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
 
 const {
     EmbedBuilder,
@@ -384,6 +387,10 @@ async function resolverLinkSoundCloud(link) {
 
 // Pega o endereço de áudio na hora de tocar (ele expira).
 async function enderecoDeAudio(faixa) {
+    if (faixa.origem === "youtube") {
+        return enderecoDoYouTube(faixa);
+    }
+
     if (faixa.origem !== "soundcloud") {
         return faixa.urlAudio;
     }
@@ -425,6 +432,546 @@ async function enderecoDeAudio(faixa) {
 }
 
 // =====================================================
+// ▶️ YOUTUBE (via yt-dlp) E SPOTIFY (só músicas)
+// =====================================================
+// O YouTube não tem API de áudio para bots: usamos o programa "yt-dlp".
+// Ele é achado sozinho (YTDLP_PATH, pasta bin/ ou comando do sistema) e,
+// se não existir, baixado do GitHub para a pasta bin/ na primeira vez.
+// Spotify não deixa tocar: o bot lê o nome e o artista da música e toca
+// a versão do YouTube.
+//
+// Variáveis opcionais:
+//   YTDLP_PATH     caminho de um yt-dlp que você já tenha
+//   YTDLP_COOKIES  arquivo cookies.txt (ajuda quando o YouTube pede login)
+//   YTDLP_PROXY    proxy http/socks para o yt-dlp
+
+const MAX_DURACAO_YT_MS = 3 * 60 * 60 * 1000;
+const TENTAR_YTDLP_DE_NOVO_MS = 10 * 60 * 1000;
+const IDADE_MAX_YTDLP_MS = 3 * 24 * 60 * 60 * 1000;
+
+let ytdlpPromessa = null;
+let ytdlpFalhouEm = 0;
+
+function testarYtDlp(caminho) {
+    try {
+        const r = spawnSync(caminho, ["--version"], { timeout: 20000 });
+
+        return r.status === 0;
+
+    } catch {
+        return false;
+    }
+}
+
+function pastaYtDlp() {
+    const preferida = path.join(__dirname, "bin");
+
+    try {
+        fs.mkdirSync(preferida, { recursive: true });
+        fs.accessSync(preferida, fs.constants.W_OK);
+
+        return preferida;
+
+    } catch {
+        const alternativa = path.join(os.tmpdir(), "zylvekai-bin");
+
+        fs.mkdirSync(alternativa, { recursive: true });
+
+        return alternativa;
+    }
+}
+
+function nomeDoBinarioYtDlp() {
+    if (process.platform === "win32") {
+        return { remoto: "yt-dlp.exe", local: "yt-dlp.exe" };
+    }
+
+    if (process.platform === "darwin") {
+        return { remoto: "yt-dlp_macos", local: "yt-dlp" };
+    }
+
+    return {
+        remoto:
+            process.arch === "arm64"
+                ? "yt-dlp_linux_aarch64"
+                : "yt-dlp_linux",
+        local: "yt-dlp"
+    };
+}
+
+async function baixarYtDlp(destino, remoto) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), 3 * 60 * 1000);
+
+    try {
+        const resposta =
+            await fetch(
+                `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${remoto}`,
+                { signal: controle.signal, redirect: "follow" }
+            );
+
+        if (!resposta.ok) {
+            throw new Error(`GitHub respondeu ${resposta.status}`);
+        }
+
+        const dados = Buffer.from(await resposta.arrayBuffer());
+
+        if (dados.length < 1024 * 1024) {
+            throw new Error("Arquivo baixado é pequeno demais.");
+        }
+
+        const temporario = `${destino}.baixando`;
+
+        fs.writeFileSync(temporario, dados, { mode: 0o755 });
+        fs.renameSync(temporario, destino);
+        fs.chmodSync(destino, 0o755);
+
+    } finally {
+        clearTimeout(relogio);
+    }
+}
+
+async function prepararYtDlp() {
+    const doUsuario = process.env.YTDLP_PATH;
+
+    if (doUsuario && testarYtDlp(doUsuario)) {
+        return { ok: true, caminho: doUsuario, nosso: false };
+    }
+
+    const nomes = nomeDoBinarioYtDlp();
+    const pasta = pastaYtDlp();
+    const nosso = path.join(pasta, nomes.local);
+
+    if (fs.existsSync(nosso) && testarYtDlp(nosso)) {
+        return { ok: true, caminho: nosso, nosso: true };
+    }
+
+    if (testarYtDlp("yt-dlp")) {
+        return { ok: true, caminho: "yt-dlp", nosso: false };
+    }
+
+    console.log("⬇️ Música: baixando o yt-dlp (só na primeira vez)...");
+
+    await baixarYtDlp(nosso, nomes.remoto);
+
+    if (!testarYtDlp(nosso)) {
+        throw new Error("O yt-dlp baixado não executa neste servidor.");
+    }
+
+    console.log("✅ Música: yt-dlp pronto.");
+
+    return { ok: true, caminho: nosso, nosso: true };
+}
+
+// O YouTube muda sempre: o yt-dlp baixado por nós se atualiza sozinho.
+function atualizarYtDlpSeVelho(info) {
+    if (!info.nosso) {
+        return;
+    }
+
+    try {
+        const idade = Date.now() - fs.statSync(info.caminho).mtimeMs;
+
+        if (idade < IDADE_MAX_YTDLP_MS) {
+            return;
+        }
+
+        const processo =
+            spawn(info.caminho, ["-U"], { stdio: "ignore" });
+
+        processo.on("error", () => { });
+
+        setTimeout(() => {
+            try { processo.kill("SIGKILL"); } catch { }
+        }, 2 * 60 * 1000).unref();
+
+    } catch { }
+}
+
+function localizarYtDlp() {
+    if (
+        ytdlpPromessa &&
+        !(ytdlpFalhouEm && Date.now() - ytdlpFalhouEm > TENTAR_YTDLP_DE_NOVO_MS)
+    ) {
+        return ytdlpPromessa;
+    }
+
+    ytdlpFalhouEm = 0;
+
+    ytdlpPromessa =
+        prepararYtDlp()
+            .then(info => {
+                atualizarYtDlpSeVelho(info);
+                return info;
+            })
+            .catch(erro => {
+                ytdlpFalhouEm = Date.now();
+
+                console.warn(
+                    "⚠️ Música: yt-dlp indisponível:",
+                    erro?.message || erro
+                );
+
+                return { ok: false, motivo: erro?.message || "erro" };
+            });
+
+    return ytdlpPromessa;
+}
+
+function rodarYtDlp(caminho, args, limiteMs = 30000) {
+    return new Promise(resolve => {
+        const base = [
+            "--ignore-config",
+            "--no-warnings",
+            "--socket-timeout", "15"
+        ];
+
+        const cookies = process.env.YTDLP_COOKIES;
+
+        if (cookies && fs.existsSync(cookies)) {
+            base.push("--cookies", cookies);
+        }
+
+        if (process.env.YTDLP_PROXY) {
+            base.push("--proxy", process.env.YTDLP_PROXY);
+        }
+
+        let saida = "";
+        let erro = "";
+        let acabou = false;
+
+        const fim = resultado => {
+            if (acabou) {
+                return;
+            }
+
+            acabou = true;
+            clearTimeout(relogio);
+            resolve(resultado);
+        };
+
+        let processo;
+
+        try {
+            processo =
+                spawn(
+                    caminho,
+                    [...base, ...args],
+                    { stdio: ["ignore", "pipe", "pipe"] }
+                );
+
+        } catch (e) {
+            return resolve({ codigo: -1, saida: "", erro: e.message });
+        }
+
+        const relogio = setTimeout(() => {
+            try { processo.kill("SIGKILL"); } catch { }
+
+            fim({ codigo: -1, saida, erro: erro || "tempo esgotado" });
+        }, limiteMs);
+
+        processo.stdout.on("data", dados => {
+            if (saida.length < 4 * 1024 * 1024) {
+                saida += dados.toString();
+            }
+        });
+
+        processo.stderr.on("data", dados => {
+            erro = (erro + dados.toString()).slice(-2000);
+        });
+
+        processo.on("error", e => fim({ codigo: -1, saida, erro: e.message }));
+        processo.on("close", codigo => fim({ codigo, saida, erro }));
+    });
+}
+
+function mensagemDeErroYouTube(erro) {
+    const texto = String(erro || "");
+
+    if (/confirm you.?re not a bot|sign in to confirm|cookies/i.test(texto)) {
+        console.warn("⚠️ Música: o YouTube pediu login/cookies:", texto.trim());
+
+        return "O YouTube bloqueou o servidor do bot agora (pede login). Tente de novo mais tarde ou use um link do SoundCloud.";
+    }
+
+    if (/private video|video unavailable|been removed|not available|copyright|terminated/i.test(texto)) {
+        return "Esse vídeo não está disponível (privado, removido ou bloqueado).";
+    }
+
+    if (/age|inappropriate/i.test(texto) && /restrict|confirm/i.test(texto)) {
+        return "Esse vídeo tem restrição de idade e eu não consigo tocar.";
+    }
+
+    console.warn("⚠️ Música: erro do yt-dlp:", texto.trim().slice(-400));
+
+    return "Não consegui pegar essa música no YouTube agora.";
+}
+
+function faixaDoYouTube(d) {
+    const id = String(d.id || "");
+
+    return {
+        origem: "youtube",
+        titulo: String(d.title || "Sem título").slice(0, 200),
+        autor: String(d.channel || d.uploader || "YouTube").slice(0, 100),
+        duracaoMs: Math.round((Number(d.duration) || 0) * 1000),
+        pagina: `https://www.youtube.com/watch?v=${id}`,
+        imagem:
+            d.thumbnail ||
+            d.thumbnails?.[d.thumbnails.length - 1]?.url ||
+            `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+        idYouTube: id
+    };
+}
+
+const ID_YOUTUBE = /^[A-Za-z0-9_-]{11}$/;
+
+function validarVideo(d) {
+    if (d.is_live || d.live_status === "is_live" || d.live_status === "is_upcoming") {
+        return "Transmissões ao vivo não são suportadas.";
+    }
+
+    if ((Number(d.duration) || 0) * 1000 > MAX_DURACAO_YT_MS) {
+        return "Esse vídeo é longo demais (o máximo é 3 horas).";
+    }
+
+    return null;
+}
+
+async function buscarNoYouTube(texto) {
+    const ytdlp = await localizarYtDlp();
+
+    if (!ytdlp.ok) {
+        throw new Error("yt-dlp indisponível");
+    }
+
+    const r =
+        await rodarYtDlp(
+            ytdlp.caminho,
+            ["--flat-playlist", "-j", "--", `ytsearch5:${texto}`],
+            30000
+        );
+
+    if (r.codigo !== 0 && !r.saida.trim()) {
+        throw new Error(mensagemDeErroYouTube(r.erro));
+    }
+
+    for (const linha of r.saida.split("\n")) {
+        let d;
+
+        try {
+            d = JSON.parse(linha);
+        } catch {
+            continue;
+        }
+
+        if (!ID_YOUTUBE.test(String(d.id || ""))) {
+            continue;
+        }
+
+        if (validarVideo(d)) {
+            continue;
+        }
+
+        return faixaDoYouTube(d);
+    }
+
+    return null;
+}
+
+function idDoLinkYouTube(endereco) {
+    const host = endereco.hostname.toLowerCase();
+
+    let id = null;
+
+    if (host === "youtu.be") {
+        id = endereco.pathname.split("/")[1];
+
+    } else if (endereco.pathname === "/watch") {
+        id = endereco.searchParams.get("v");
+
+    } else {
+        const m =
+            endereco.pathname.match(
+                /^\/(?:shorts|embed|live|v)\/([A-Za-z0-9_-]{11})/
+            );
+
+        id = m ? m[1] : null;
+    }
+
+    return ID_YOUTUBE.test(String(id || "")) ? id : null;
+}
+
+async function resolverLinkYouTube(endereco) {
+    const id = idDoLinkYouTube(endereco);
+
+    if (!id) {
+        return {
+            erro:
+                "Não reconheci esse link do YouTube. Use o link de um vídeo " +
+                "(playlists e canais não são suportados)."
+        };
+    }
+
+    const ytdlp = await localizarYtDlp();
+
+    if (!ytdlp.ok) {
+        return { erro: "O YouTube está indisponível no momento (não consegui preparar o yt-dlp)." };
+    }
+
+    const r =
+        await rodarYtDlp(
+            ytdlp.caminho,
+            [
+                "-j", "--skip-download", "--no-playlist", "--",
+                `https://www.youtube.com/watch?v=${id}`
+            ],
+            30000
+        );
+
+    if (r.codigo !== 0 || !r.saida.trim()) {
+        return { erro: mensagemDeErroYouTube(r.erro) };
+    }
+
+    let d;
+
+    try {
+        d = JSON.parse(r.saida.split("\n")[0]);
+    } catch {
+        return { erro: "Não consegui ler os dados desse vídeo." };
+    }
+
+    const problema = validarVideo(d);
+
+    if (problema) {
+        return { erro: problema };
+    }
+
+    d.id = id;
+
+    return { faixa: faixaDoYouTube(d) };
+}
+
+// Spotify: lê "música" e "artista" da página e procura no YouTube.
+async function resolverLinkSpotify(endereco) {
+    const m =
+        endereco.pathname.match(
+            /^(?:\/intl-[a-z-]+)?\/track\/([A-Za-z0-9]{22})/
+        );
+
+    if (!m) {
+        return {
+            erro:
+                "Do Spotify eu só entendo links de **músicas** (não de álbum, playlist ou artista). " +
+                "Eu toco a versão do YouTube."
+        };
+    }
+
+    const ytdlp = await localizarYtDlp();
+
+    if (!ytdlp.ok) {
+        return { erro: "O YouTube está indisponível no momento (não consegui preparar o yt-dlp)." };
+    }
+
+    let titulo = null;
+    let artista = null;
+
+    try {
+        const resposta =
+            await pedir(
+                `https://open.spotify.com/track/${m[1]}`,
+                { headers: { "Accept-Language": "en" } }
+            );
+
+        if (resposta.ok) {
+            const html = (await resposta.text()).slice(0, 300000);
+
+            const t = html.match(/<title>([^<]{1,300})<\/title>/i);
+
+            const lido =
+                t &&
+                t[1].match(/^(.+?)\s+-\s+.*?\bby\s+(.+?)\s+\|\s+Spotify/i);
+
+            if (lido) {
+                titulo = lido[1];
+                artista = lido[2];
+            }
+        }
+
+    } catch { }
+
+    const decodificar = texto =>
+        String(texto)
+            .replace(/&amp;/g, "&")
+            .replace(/&quot;/g, "\"")
+            .replace(/&#x27;|&#39;/g, "'")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .trim();
+
+    if (!titulo) {
+        // Plano B: o oEmbed devolve ao menos o nome da música.
+        try {
+            const resposta =
+                await pedir(
+                    `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${m[1]}`)}`
+                );
+
+            if (resposta.ok) {
+                titulo = (await resposta.json()).title || null;
+            }
+
+        } catch { }
+    }
+
+    if (!titulo) {
+        return { erro: "Não consegui ler essa música do Spotify. Escreva o nome dela no comando." };
+    }
+
+    const busca =
+        `${artista ? `${decodificar(artista)} - ` : ""}${decodificar(titulo)} (official audio)`;
+
+    try {
+        const faixa = await buscarNoYouTube(busca);
+
+        return faixa
+            ? { faixa }
+            : { erro: "Não achei essa música no YouTube." };
+
+    } catch (erro) {
+        return { erro: erro?.message || "Não consegui buscar essa música." };
+    }
+}
+
+// Endereço de áudio do YouTube (expira: pega na hora de tocar).
+async function enderecoDoYouTube(faixa) {
+    const ytdlp = await localizarYtDlp();
+
+    if (!ytdlp.ok) {
+        throw new Error("yt-dlp indisponível.");
+    }
+
+    const r =
+        await rodarYtDlp(
+            ytdlp.caminho,
+            [
+                "-f", "bestaudio/best", "-g", "--no-playlist", "--",
+                `https://www.youtube.com/watch?v=${faixa.idYouTube}`
+            ],
+            30000
+        );
+
+    const endereco =
+        r.saida.split("\n").map(l => l.trim()).find(l => /^https:\/\//.test(l));
+
+    if (r.codigo !== 0 || !endereco) {
+        throw new Error(mensagemDeErroYouTube(r.erro));
+    }
+
+    return endereco;
+}
+
+// =====================================================
 // 🔎 DESCOBRIR A FAIXA PELO TEXTO DIGITADO
 // =====================================================
 
@@ -447,14 +994,16 @@ async function descobrirFaixa(consulta) {
 
         const host = endereco.hostname.toLowerCase();
 
-        if (
-            /(^|\.)(youtube\.com|youtu\.be|spotify\.com)$/.test(host)
-        ) {
-            return {
-                erro:
-                    "Links do YouTube e do Spotify não são suportados. " +
-                    "Escreva o nome da música (eu busco no SoundCloud) ou use um link do SoundCloud."
-            };
+        if (/(^|\.)(youtube\.com|youtu\.be)$/.test(host)) {
+            const resultado = await resolverLinkYouTube(endereco);
+
+            return resultado.erro ? resultado : { faixa: resultado.faixa };
+        }
+
+        if (/(^|\.)spotify\.com$/.test(host)) {
+            const resultado = await resolverLinkSpotify(endereco);
+
+            return resultado.erro ? resultado : { faixa: resultado.faixa };
         }
 
         if (/(^|\.)(soundcloud\.com|snd\.sc)$/.test(host)) {
@@ -486,11 +1035,29 @@ async function descobrirFaixa(consulta) {
         };
     }
 
+    // Busca por nome: YouTube primeiro (catálogo bem maior); se não der, SoundCloud.
+    let erroYouTube = null;
+
+    try {
+        const doYouTube = await buscarNoYouTube(texto);
+
+        if (doYouTube) {
+            return { faixa: doYouTube };
+        }
+
+    } catch (erro) {
+        erroYouTube = erro?.message || null;
+    }
+
     const faixa = await buscarNoSoundCloud(texto);
 
     if (!faixa) {
         return {
-            erro: `Não achei nada no SoundCloud para **${texto.slice(0, 80)}**.`
+            erro:
+                `Não achei nada para **${texto.slice(0, 80)}**.` +
+                (erroYouTube && erroYouTube !== "yt-dlp indisponível"
+                    ? ` (${erroYouTube})`
+                    : "")
         };
     }
 
@@ -1960,6 +2527,11 @@ async function rodarPrefixo(message, acao, extra = {}) {
     }
 }
 
+// Deixa o yt-dlp pronto logo depois de ligar (a 1ª música não espera o download).
+if (!PERMITIR_REDE_LOCAL && process.env.MUSICA_SEM_YTDLP !== "1") {
+    setTimeout(() => { localizarYtDlp(); }, 8000).unref();
+}
+
 module.exports = {
     rodarSlash,
     rodarPrefixo,
@@ -1985,6 +2557,7 @@ module.exports = {
         descobrirFaixa,
         linkSeguro,
         localizarFFmpeg,
-        duracao
+        duracao,
+        enderecoDeAudio
     }
 };
