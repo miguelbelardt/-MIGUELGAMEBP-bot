@@ -37,6 +37,7 @@ const painelEmbed = require("./painelEmbed.js");
 const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
+const painelModulos = require("./painelModulos.js");
 const lojaServidor = require("./lojaServidor.js");
 const cartaoBoasVindas = require("./cartaoBoasVindas.js");
 const painelAutorole = require("./painelAutorole.js");
@@ -1082,6 +1083,28 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, await lojaServidor.ler(guild, canaisDeTexto(guild)));
+        }
+
+        const mod = caminho.match(/^\/api\/guilds\/(\d+)\/modulo\/([a-z]+)$/);
+
+        if (mod) {
+            const guild = await guildAutorizada(req, res, mod[1]);
+
+            if (!guild) return;
+
+            if (req.method === "PUT") {
+                const r = await painelModulos.salvar(guild, mod[2], await lerCorpo(req));
+
+                if (r.erro) return json(res, r.status || 400, { erro: r.erro });
+            } else if (req.method !== "GET") {
+                return json(res, 405, { erro: "Método não permitido." });
+            }
+
+            const dados = await painelModulos.ler(guild, mod[2]);
+
+            if (dados.erro) return json(res, dados.status || 400, { erro: dados.erro });
+
+            return json(res, 200, dados);
         }
 
         const co = caminho.match(/^\/api\/guilds\/(\d+)\/contadores(?:\/(atualizar|\d+))?$/);
