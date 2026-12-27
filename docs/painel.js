@@ -180,6 +180,9 @@ const SECOES = [
   { chave: "estatisticas", emoji: "📈", nome: "Estatísticas" },
   { chave: "loja", emoji: "🛍️", nome: "Loja" },
   { chave: "contadores", emoji: "📊", nome: "Contadores" },
+  { chave: "automod", emoji: "🛡️", nome: "Automod" },
+  { chave: "aniversarios", emoji: "🎂", nome: "Aniversários" },
+  { chave: "starboard", emoji: "⭐", nome: "Starboard" },
   { chave: "autorole", emoji: "🤖", nome: "Autorole" },
   { chave: "premium", emoji: "💎", nome: "Premium" }
 ];
@@ -283,6 +286,7 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "estatisticas") await secaoEstatisticas(id, conteudo);
       else if (chave === "loja") await secaoLoja(id, conteudo);
       else if (chave === "contadores") await secaoContadores(id, conteudo);
+      else if (["automod", "aniversarios", "starboard"].includes(chave)) await secaoModulo(id, conteudo, chave);
       else if (chave === "autorole") await secaoAutorole(id, conteudo);
       else await secaoPremium(id, conteudo);
     } catch (e) {
@@ -2596,6 +2600,103 @@ async function secaoRegistro(id, alvo) {
   desenhar();
 }
 
+
+// ---------- Módulos genéricos (Automod, Aniversários, Starboard) ----------
+// O servidor manda o "esquema" dos campos e o formulário é montado a partir dele.
+async function secaoModulo(id, alvo, nome) {
+  const base = `/api/guilds/${id}/modulo/${nome}`;
+  const d = await chamar(base);
+  const campos = [];
+  const partes = [];
+
+  const opcoesCanais = () => d.canais.map(x => el("option", { value: x.id }, "#" + x.nome));
+  const opcoesCargos = () => d.cargos.map(x => el("option", { value: x.id }, x.nome));
+
+  // lista de caixinhas (cargos/canais com escolha múltipla)
+  const multipla = (itens, selecionados, prefixo) => {
+    const marcados = new Set(selecionados || []);
+    const caixas = itens.map(x => {
+      const i = el("input", { type: "checkbox", value: x.id });
+      i.checked = marcados.has(x.id);
+
+      return el("label", { class: "legenda", style: "display:block" }, i, " " + prefixo + x.nome);
+    });
+    const caixa = el("div", { style: "max-height:180px;overflow:auto;padding:8px 10px;border:1px solid var(--borda);border-radius:10px" },
+      ...(caixas.length ? caixas : [el("span", { class: "legenda" }, "Nada disponível.")]));
+    caixa.valor = () => caixas.filter(l => l.querySelector("input").checked).map(l => l.querySelector("input").value);
+
+    return caixa;
+  };
+
+  for (const c of d.esquema) {
+    const atual = d.config[c.chave];
+    let input;
+    let ler;
+
+    if (c.tipo === "bool") {
+      input = el("input", { type: "checkbox" });
+      input.checked = !!atual;
+      ler = () => input.checked;
+    } else if (c.tipo === "numero") {
+      input = el("input", { type: "number", min: String(c.min), max: String(c.max), value: String(atual) });
+      ler = () => Number(input.value);
+    } else if (c.tipo === "texto") {
+      input = el("input", { type: "text", maxlength: String(c.max_len || 200), value: atual || "" });
+      ler = () => input.value;
+    } else if (c.tipo === "select") {
+      input = el("select", {}, ...c.opcoes.map(o => el("option", { value: o.valor }, o.nome)));
+      input.value = atual;
+      ler = () => input.value;
+    } else if (c.tipo === "canal") {
+      input = el("select", {}, el("option", { value: "" }, "— nenhum —"), ...opcoesCanais());
+      input.value = atual || "";
+      ler = () => input.value;
+    } else if (c.tipo === "cargo") {
+      input = el("select", {}, el("option", { value: "" }, "— nenhum —"), ...opcoesCargos());
+      input.value = atual || "";
+      ler = () => input.value;
+    } else if (c.tipo === "cargos") {
+      input = multipla(d.cargos, atual, "");
+      ler = () => input.valor();
+    } else if (c.tipo === "canais") {
+      input = multipla(d.canais, atual, "#");
+      ler = () => input.valor();
+    } else {
+      input = el("textarea", { rows: "5", placeholder: "Um por linha" });
+      input.value = (atual || []).join("\n");
+      ler = () => input.value;
+    }
+
+    campos.push({ chave: c.chave, ler });
+
+    if (c.secao) partes.push(el("h3", {}, c.secao));
+
+    partes.push(c.tipo === "bool"
+      ? el("label", { class: "legenda", style: "display:block;margin:8px 0" }, input, " ", el("b", {}, c.rotulo), c.dica ? el("span", {}, " — " + c.dica) : "")
+      : el("label", { class: "campo" }, el("b", {}, c.rotulo), input, c.dica ? el("span", {}, c.dica) : ""));
+  }
+
+  const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
+
+  salvar.addEventListener("click", async () => {
+    salvar.disabled = true;
+
+    try {
+      await chamar(base, { method: "PUT", body: JSON.stringify(Object.fromEntries(campos.map(c => [c.chave, c.ler()]))) });
+      aviso("Salvo ✓");
+    } catch (e) {
+      aviso(e.message, true);
+    }
+
+    salvar.disabled = false;
+  });
+
+  alvo.replaceChildren(
+    el("h2", {}, d.titulo),
+    el("p", { class: "legenda" }, d.intro),
+    ...partes,
+    el("div", { class: "acoes" }, salvar));
+}
 
 // ---------- Contadores ----------
 
