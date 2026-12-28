@@ -4145,7 +4145,16 @@ async function telaDono() {
       el("p", { class: "legenda" }, "Para pegar o ID: no Discord ligue o Modo desenvolvedor (Configurações > Avançado), toque na pessoa e escolha “Copiar ID”."),
       el("div", { class: "acoes" }, novoId, adicionar),
       el("h3", {}, `👥 Equipe (${d.pessoas.length}/${d.max})`),
-      lista);
+      lista,
+      el("h3", {}, "📜 Atividade recente"),
+      el("p", { class: "legenda" }, "Tudo que a equipe alterou nos últimos 30 dias (só olhar não aparece aqui). Guardo a ação, não o conteúdo."),
+      ...(d.atividade && d.atividade.length
+        ? [el("ul", { class: "legenda", style: "margin:0 0 16px 18px" }, ...d.atividade.map(a => {
+            const verbo = { POST: "criou/enviou em", PUT: "alterou em", DELETE: "apagou em" }[a.metodo] || a.metodo + " em";
+
+            return el("li", {}, `${data(a.em)} — `, el("b", {}, a.nome), ` ${verbo} ${a.rota || "—"}`);
+          }))]
+        : [el("p", { class: "legenda" }, "Nenhuma alteração ainda.")]));
 
     desenhar();
   }
