@@ -1150,6 +1150,9 @@ function tratar(req, res) {
                     : await equipeDono.pode(s.id, partes[0], req.method).catch(() => ({ ok: false, motivo: "Não consegui conferir seu acesso." }));
 
                 if (!permissao.ok) return json(res, 403, { erro: permissao.motivo });
+
+                // fica registrado quem da equipe alterou algo (o dono vê na aba Equipe)
+                if (req.method !== "GET") equipeDono.registrar(s.id, req.method, partes).catch(() => { });
             }
 
             let corpo = {};
@@ -1190,6 +1193,8 @@ function tratar(req, res) {
                 const permissao = await equipeDono.pode(s.id, "anuncios", req.method).catch(() => ({ ok: false, motivo: "Não consegui conferir seu acesso." }));
 
                 if (!permissao.ok) return json(res, 403, { erro: permissao.motivo });
+
+                if (req.method !== "GET") equipeDono.registrar(s.id, req.method, ["anuncios", ...(alvo ? [alvo] : [])]).catch(() => { });
             }
 
             let r = null;

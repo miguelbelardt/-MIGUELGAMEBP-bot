@@ -55,13 +55,43 @@ function prepararTabela() {
                 permissoes TEXT NOT NULL,
                 adicionado_em BIGINT NOT NULL
             )
-        `).catch(erro => {
+        `).then(() => mysqlPool.query(`
+            CREATE TABLE IF NOT EXISTS dono_equipe_log (
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                user_id VARCHAR(30) NOT NULL,
+                metodo VARCHAR(10) NOT NULL,
+                rota VARCHAR(120) NOT NULL,
+                em BIGINT NOT NULL,
+                INDEX idx_em (em)
+            )
+        `)).catch(erro => {
             tabelaPronta = null;
             throw erro;
         });
     }
 
     return tabelaPronta;
+}
+
+const GUARDAR_LOG_MS = 30 * 24 * 60 * 60 * 1000;
+let registrosDesdeLimpeza = 0;
+
+// Anota uma alteração feita por alguém da equipe. Guarda só a ação e a rota (sem o conteúdo).
+async function registrar(userId, metodo, partes) {
+    await prepararTabela();
+
+    const rota = (Array.isArray(partes) ? partes : []).slice(0, 4).join("/").slice(0, 120);
+
+    await mysqlPool.query(
+        "INSERT INTO dono_equipe_log (user_id, metodo, rota, em) VALUES (?, ?, ?, ?)",
+        [String(userId), String(metodo).slice(0, 10), rota, Date.now()]
+    );
+
+    if (++registrosDesdeLimpeza >= 50) {
+        registrosDesdeLimpeza = 0;
+
+        await mysqlPool.query("DELETE FROM dono_equipe_log WHERE em < ?", [Date.now() - GUARDAR_LOG_MS]);
+    }
 }
 
 function limparPermissoes(bruto) {
@@ -145,7 +175,17 @@ async function listar(client) {
         pessoas.push({ ...(await infoDaPessoa(client, l.user_id)), permissoes: perms });
     }
 
-    return { pessoas, abas: ABAS, max: MAX_PESSOAS };
+    const [recentes] = await mysqlPool.query("SELECT user_id, metodo, rota, em FROM dono_equipe_log ORDER BY id DESC LIMIT 50");
+    const nomes = new Map(pessoas.map(p => [p.id, p.nome]));
+    const atividade = [];
+
+    for (const l of recentes) {
+        if (!nomes.has(l.user_id)) nomes.set(l.user_id, (await infoDaPessoa(client, l.user_id)).nome);
+
+        atividade.push({ id: l.user_id, nome: nomes.get(l.user_id), metodo: l.metodo, rota: l.rota, em: Number(l.em) });
+    }
+
+    return { pessoas, abas: ABAS, max: MAX_PESSOAS, atividade };
 }
 
 async function salvarPessoa(id, permissoes) {
@@ -213,4 +253,4 @@ async function rota({ metodo, partes, corpo, client, ehDono }) {
     return erro("Pedido inválido.", 405);
 }
 
-module.exports = { ABAS, ROTA_PARA_ABA, permissoesDe, pode, rota, limparPermissoes };
+module.exports = { registrar, ABAS, ROTA_PARA_ABA, permissoesDe, pode, rota, limparPermissoes };
