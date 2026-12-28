@@ -38,6 +38,7 @@ const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
 const painelModulos = require("./painelModulos.js");
+const equipeDono = require("./equipeDono.js");
 const lojaServidor = require("./lojaServidor.js");
 const cartaoBoasVindas = require("./cartaoBoasVindas.js");
 const painelAutorole = require("./painelAutorole.js");
@@ -561,7 +562,13 @@ function tratar(req, res) {
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
 
-            return json(res, 200, { id: s.id, nome: s.nome, avatar: s.avatar, dono: await ehDono(s.id) });
+            const dono = await ehDono(s.id);
+
+            return json(res, 200, {
+                id: s.id, nome: s.nome, avatar: s.avatar, dono,
+                // pessoas da equipe do dono: { aba: 1 (ver) | 2 (gerenciar) }
+                equipe: dono ? null : await equipeDono.permissoesDe(s.id).catch(() => null)
+            });
         }
 
         if (req.method === "GET" && caminho === "/api/guilds") return listarServidores(req, res);
@@ -1132,9 +1139,18 @@ function tratar(req, res) {
             const s = usuarioDaRequisicao(req);
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
-            if (!(await ehDono(s.id))) return json(res, 403, { erro: "Só o dono do bot pode usar esta área." });
+            const donoDoBot = await ehDono(s.id);
 
             const partes = caminho.slice("/api/dono/".length).split("/").filter(Boolean).map(decodeURIComponent);
+
+            // Quem não é dono só entra se o dono liberou aquela aba (Ver = só leitura, Gerenciar = tudo).
+            if (!donoDoBot) {
+                const permissao = partes[0] === "equipe"
+                    ? { ok: false, motivo: "Só o dono do bot pode usar esta área." }
+                    : await equipeDono.pode(s.id, partes[0], req.method).catch(() => ({ ok: false, motivo: "Não consegui conferir seu acesso." }));
+
+                if (!permissao.ok) return json(res, 403, { erro: permissao.motivo });
+            }
 
             let corpo = {};
 
@@ -1144,6 +1160,12 @@ function tratar(req, res) {
             // o dono nunca pode ser bloqueado
             if (partes[0] === "bloqueios" && req.method === "POST" && corpo?.tipo === "usuario" && (await ehDono(String(corpo.id || "")))) {
                 return json(res, 400, { erro: "Não dá para bloquear o dono do bot." });
+            }
+
+            if (partes[0] === "equipe") {
+                const r = await equipeDono.rota({ metodo: req.method, partes, corpo, client, ehDono });
+
+                return json(res, r.status, r.dados);
             }
 
             const r = partes[0] === "console"
@@ -1164,7 +1186,11 @@ function tratar(req, res) {
             const s = usuarioDaRequisicao(req);
 
             if (!s) return json(res, 401, { erro: "Faça login de novo." });
-            if (!(await ehDono(s.id))) return json(res, 403, { erro: "Só o dono do bot pode mexer nos anúncios." });
+            if (!(await ehDono(s.id))) {
+                const permissao = await equipeDono.pode(s.id, "anuncios", req.method).catch(() => ({ ok: false, motivo: "Não consegui conferir seu acesso." }));
+
+                if (!permissao.ok) return json(res, 403, { erro: permissao.motivo });
+            }
 
             let r = null;
 
