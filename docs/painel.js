@@ -141,9 +141,17 @@ async function telaServidores() {
       el("span", {}, eu.nome),
       sair
     ),
-    ...(eu.dono ? [el("div", { class: "botoes-linha" },
-      el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaAnuncios }, "📢 Anúncios do site"),
-      el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaDono }, "🛠️ Área do dono"))] : []),
+    ...(() => {
+      // Dono vê tudo; pessoas da equipe só veem o que o dono liberou (aba "Equipe").
+      const nivel = aba => eu.dono ? 2 : ((eu.equipe && eu.equipe[aba]) || 0);
+      const temAreaDono = eu.dono || ["monitor", "servidores", "premium", "erros", "uso", "bloqueios", "economia", "avisos", "transmissao", "console"].some(a => nivel(a) > 0);
+      const botoes = [
+        ...(nivel("anuncios") > 0 ? [el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaAnuncios }, "📢 Anúncios do site")] : []),
+        ...(temAreaDono ? [el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: telaDono }, "🛠️ Área do dono")] : [])
+      ];
+
+      return botoes.length ? [el("div", { class: "botoes-linha" }, ...botoes)] : [];
+    })(),
     el("h1", {}, "Seus servidores"),
     el("p", { class: "legenda" }, "Servidores onde o bot está e você tem permissão de Administrador ou Gerenciar Servidor.")
   );
@@ -3601,15 +3609,36 @@ function perfilBot(id) {
 // ---------- Área do dono (só o dono do bot) ----------
 
 async function telaDono() {
-  const ABAS = [
+  const TODAS_AS_ABAS = [
     ["monitor", "📊 Monitor"], ["servidores", "🏰 Servidores"], ["premium", "💎 Premium"], ["erros", "❌ Erros"],
     ["uso", "📈 Comandos"], ["bloqueios", "🚫 Bloqueios"], ["economia", "💰 Economia"], ["avisos", "📣 Avisos"], ["transmissao", "🔴 Transmissão"], ["console", "💬 Console"]
   ];
 
-  let aba = "monitor";
+  let eu;
+
+  try {
+    eu = await chamar("/api/me");
+  } catch (e) {
+    app.replaceChildren(el("div", { class: "aviso erro" }, e.message));
+    return;
+  }
+
+  // nível de acesso a uma aba: 0 nenhum, 1 ver, 2 gerenciar (o dono sempre tem 2)
+  const nivelDa = k => eu.dono ? 2 : ((eu.equipe && eu.equipe[k]) || 0);
+  const ABAS = [...TODAS_AS_ABAS.filter(([k]) => nivelDa(k) > 0), ...(eu.dono ? [["equipe", "👥 Equipe"]] : [])];
+
+  if (!ABAS.length) {
+    app.replaceChildren(
+      el("button", { class: "link", type: "button", onclick: telaServidores }, "← Voltar"),
+      el("div", { class: "aviso" }, "Você não tem acesso a nenhuma aba da área do dono."));
+    return;
+  }
+
+  let aba = ABAS[0][0];
   let timer = null;
 
   const corpo = el("div", {});
+  const faixa = el("div", {});
   const abas = el("div", { class: "abas", role: "tablist" });
 
   const api = (metodo, caminho, dados) =>
@@ -4055,13 +4084,85 @@ async function telaDono() {
     window.montarConsole(corpo, { api, definirTimer: (fn, ms) => { parar(); timer = setInterval(fn, ms); } });
   }
 
-  const RENDER = { monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
+  // ----- Equipe (só o dono) -----
+  async function abaEquipe() {
+    let d = await api("GET", "/equipe");
+    const lista = el("div", {});
+    const novoId = el("input", { type: "text", inputmode: "numeric", placeholder: "ID do Discord da pessoa (só números)", maxlength: "25", "aria-label": "ID da pessoa" });
+    const adicionar = el("button", { class: "botao", type: "button" }, "➕ Adicionar");
+    const NIVEIS = [["0", "Sem acesso"], ["1", "👁️ Ver"], ["2", "🛠️ Gerenciar"]];
+
+    function cartao(p) {
+      const selects = d.abas.map(a => {
+        const s = el("select", { "aria-label": a.nome }, ...NIVEIS.map(([v, n]) => el("option", { value: v }, n)));
+        s.value = String(p.permissoes[a.id] || 0);
+
+        return { id: a.id, s, linha: el("label", { class: "equipe-linha" }, el("span", {}, a.nome), s) };
+      });
+
+      const salvar = el("button", { class: "botao botao-pequeno", type: "button" }, "💾 Salvar");
+      const tirar = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🗑️ Remover");
+
+      salvar.addEventListener("click", async () => {
+        const perms = Object.fromEntries(selects.map(x => [x.id, Number(x.s.value)]));
+        const r = await tentar(() => api("PUT", "/equipe/" + p.id, { permissoes: perms }), "Acesso salvo ✓");
+
+        if (r) { d = r; desenhar(); }
+      });
+
+      tirar.addEventListener("click", async () => {
+        if (!confirm(`Tirar ${p.nome} da equipe? Ela perde todo o acesso.`)) return;
+
+        const r = await tentar(() => api("DELETE", "/equipe/" + p.id), "Pessoa removida ✓");
+
+        if (r) { d = r; desenhar(); }
+      });
+
+      return el("div", { class: "dono-stat equipe-cartao" },
+        el("div", { class: "equipe-topo" },
+          p.avatar ? el("img", { src: p.avatar, alt: "", width: "36", height: "36", style: "border-radius:50%" }) : el("div", { class: "sem-icone" }, "?"),
+          el("div", {}, el("b", {}, p.nome), el("div", { class: "legenda" }, (p.usuario ? "@" + p.usuario + " • " : "") + p.id))),
+        ...selects.map(x => x.linha),
+        el("div", { class: "acoes" }, salvar, tirar));
+    }
+
+    function desenhar() {
+      lista.replaceChildren(...(d.pessoas.length
+        ? d.pessoas.map(cartao)
+        : [el("p", { class: "legenda" }, "Ninguém na equipe ainda. Adicione alguém pelo ID abaixo.")]));
+    }
+
+    adicionar.addEventListener("click", async () => {
+      const r = await tentar(() => api("POST", "/equipe", { id: novoId.value.trim(), permissoes: {} }), "Pessoa adicionada ✓ — agora escolha o que ela pode ver ou gerenciar.");
+
+      if (r) { d = r; novoId.value = ""; desenhar(); }
+    });
+
+    corpo.replaceChildren(
+      el("p", { class: "legenda" }, "Dê acesso a outras pessoas, aba por aba. 👁️ Ver = só olhar. 🛠️ Gerenciar = também alterar. A aba Equipe é sempre só sua."),
+      el("div", { class: "aviso" }, "Cuidado: “Gerenciar” em Console (o bot fala e age como você), Economia (mexe em moedas), Servidores (tirar o bot de um servidor) e Premium dá poder de verdade. “Ver” no Console também deixa ler as conversas privadas do bot."),
+      el("h3", {}, "➕ Adicionar pessoa"),
+      el("p", { class: "legenda" }, "Para pegar o ID: no Discord ligue o Modo desenvolvedor (Configurações > Avançado), toque na pessoa e escolha “Copiar ID”."),
+      el("div", { class: "acoes" }, novoId, adicionar),
+      el("h3", {}, `👥 Equipe (${d.pessoas.length}/${d.max})`),
+      lista);
+
+    desenhar();
+  }
+
+  const RENDER = { equipe: abaEquipe, monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
 
   async function abrir(nova) {
     aba = nova;
     parar();
 
     for (const b of abas.children) b.setAttribute("aria-selected", String(b.dataset.aba === aba));
+
+    // Só ver: avisa e esmaece os botões de ação (o servidor também bloqueia qualquer alteração).
+    const soLeitura = !eu.dono && nivelDa(aba) === 1;
+
+    corpo.classList.toggle("so-leitura", soLeitura);
+    faixa.replaceChildren(...(soLeitura ? [el("div", { class: "aviso" }, "👁️ Você tem acesso só para ver esta aba. Os botões de alterar estão desligados.")] : []));
 
     corpo.replaceChildren(el("p", { class: "legenda" }, "Carregando…"));
 
@@ -4078,9 +4179,9 @@ async function telaDono() {
   app.replaceChildren(
     el("button", { class: "link", type: "button", onclick: () => { parar(); telaServidores(); } }, "← Voltar"),
     el("h1", {}, "🛠️ Área do dono"),
-    abas, corpo);
+    abas, faixa, corpo);
 
-  await abrir("monitor");
+  await abrir(aba);
 }
 
 function tela() {
