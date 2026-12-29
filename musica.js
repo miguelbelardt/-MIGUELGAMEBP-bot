@@ -442,6 +442,7 @@ async function enderecoDeAudio(faixa) {
 //
 // Variáveis opcionais:
 //   YTDLP_PATH     caminho de um yt-dlp que você já tenha
+//   YTDLP_COOKIES_B64  conteudo do cookies.txt em base64 (variavel de ambiente)
 //   YTDLP_COOKIES  arquivo cookies.txt (ajuda quando o YouTube pede login)
 //   YTDLP_PROXY    proxy http/socks para o yt-dlp
 
@@ -618,7 +619,76 @@ function localizarYtDlp() {
     return ytdlpPromessa;
 }
 
-function rodarYtDlp(caminho, args, limiteMs = 30000) {
+// Cookies: arquivo em YTDLP_COOKIES ou conteudo em base64 em YTDLP_COOKIES_B64
+// (gravado num arquivo temporario; nunca vai para o repositorio).
+let arquivoCookies;
+
+function obterCookies() {
+    if (arquivoCookies !== undefined) {
+        return arquivoCookies;
+    }
+
+    arquivoCookies = null;
+
+    try {
+        const caminho = process.env.YTDLP_COOKIES;
+
+        if (caminho && fs.existsSync(caminho)) {
+            arquivoCookies = caminho;
+
+        } else if (process.env.YTDLP_COOKIES_B64) {
+            const destino = path.join(os.tmpdir(), "zylvekai-cookies.txt");
+
+            fs.writeFileSync(
+                destino,
+                Buffer.from(process.env.YTDLP_COOKIES_B64.trim(), "base64"),
+                { mode: 0o600 }
+            );
+
+            arquivoCookies = destino;
+        }
+    } catch (e) {
+        console.warn("⚠️ Música: não consegui preparar os cookies:", e.message);
+    }
+
+    return arquivoCookies;
+}
+
+const CLIENTES_YT = ["", "android_vr", "tv_simply", "mweb", "web_safari", "web_embedded"];
+
+const PEDE_LOGIN = /confirm you.?re not a bot|sign in to confirm|use --cookies/i;
+
+async function rodarYtDlp(caminho, args, limiteMs = 30000) {
+    let ultimo;
+    let jsRuntime = !process.env.YTDLP_SEM_JS;
+
+    for (const cliente of CLIENTES_YT) {
+        const extra = [];
+
+        if (cliente) {
+            extra.push("--extractor-args", `youtube:player_client=${cliente}`);
+        }
+
+        let r = await rodarYtDlpUma(caminho, [...extra, ...args], limiteMs, jsRuntime);
+
+        if (jsRuntime && /no such option.*js-runtimes|unrecognized arguments.*js-runtimes/i.test(r.erro || "")) {
+            jsRuntime = false;
+            r = await rodarYtDlpUma(caminho, [...extra, ...args], limiteMs, false);
+        }
+
+        if (r.codigo === 0 || !PEDE_LOGIN.test(r.erro || "")) {
+            return r;
+        }
+
+        ultimo = r;
+
+        console.warn(`⚠️ Música: YouTube pediu login com o cliente "${cliente || "padrão"}", tentando outro...`);
+    }
+
+    return ultimo;
+}
+
+function rodarYtDlpUma(caminho, args, limiteMs, jsRuntime) {
     return new Promise(resolve => {
         const base = [
             "--ignore-config",
@@ -626,9 +696,13 @@ function rodarYtDlp(caminho, args, limiteMs = 30000) {
             "--socket-timeout", "15"
         ];
 
-        const cookies = process.env.YTDLP_COOKIES;
+        if (jsRuntime) {
+            base.push("--js-runtimes", "node");
+        }
 
-        if (cookies && fs.existsSync(cookies)) {
+        const cookies = obterCookies();
+
+        if (cookies) {
             base.push("--cookies", cookies);
         }
 
