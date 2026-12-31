@@ -34,6 +34,7 @@ const painelLogs = require("./painelLogs.js");
 const painelSorteio = require("./painelSorteio.js");
 const painelCriarCall = require("./painelCriarCall.js");
 const painelEmbed = require("./painelEmbed.js");
+const msgIdiomas = require("./msgIdiomas.js");
 const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
@@ -939,6 +940,38 @@ function tratar(req, res) {
             if (r?.erro) return json(res, 400, r);
 
             return json(res, 200, { ...(await painelEmbed.ler(guild)), resultado: r || undefined });
+        }
+
+        const idm = caminho.match(/^\/api\/guilds\/(\d+)\/idiomas(?:\/(traduzir|\d+))?$/);
+
+        if (idm) {
+            const guild = await guildAutorizada(req, res, idm[1]);
+
+            if (!guild) return;
+
+            const eu = usuarioDaRequisicao(req);
+
+            if (idm[2] === "traduzir") {
+                if (req.method !== "POST") return json(res, 405, { erro: "Método não permitido." });
+
+                const t = await msgIdiomas.traduzirParaPainel(guild, await lerCorpo(req, 200 * 1024));
+
+                if (t.erro) return json(res, 400, t);
+
+                return json(res, 200, t);
+            }
+
+            const idMsg = idm[2];
+            let r = null;
+
+            if (req.method === "POST" && !idMsg) r = await msgIdiomas.criar(guild, await lerCorpo(req, 200 * 1024), eu.id);
+            else if (req.method === "PUT" && idMsg) r = await msgIdiomas.salvar(guild, idMsg, await lerCorpo(req, 200 * 1024));
+            else if (req.method === "DELETE" && idMsg) r = await msgIdiomas.excluir(guild, idMsg);
+            else if (req.method !== "GET" || idMsg) return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, { ...(await msgIdiomas.ler(guild)), resultado: r || undefined });
         }
 
         const yt = caminho.match(/^\/api\/guilds\/(\d+)\/youtube(?:\/(\d+)(?:\/(testar))?)?$/);

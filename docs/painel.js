@@ -181,6 +181,7 @@ const SECOES = [
   { chave: "sorteios", emoji: "🎉", nome: "Sorteios" },
   { chave: "criarcall", emoji: "📞", nome: "Criar Call" },
   { chave: "embeds", emoji: "🧩", nome: "Embeds" },
+  { chave: "idiomas", emoji: "🌍", nome: "Mensagens em idiomas" },
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
@@ -280,6 +281,7 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "sorteios") await secaoSorteios(id, conteudo);
       else if (chave === "criarcall") await secaoCriarCall(id, conteudo);
       else if (chave === "embeds") await secaoEmbeds(id, conteudo);
+      else if (chave === "idiomas") await secaoIdiomas(id, conteudo);
       else if (chave === "youtube") await secaoYouTube(id, conteudo);
       else if (chave === "registro") {
         const topo = el("div", {});
@@ -4220,6 +4222,296 @@ async function telaDono() {
     abas, faixa, corpo);
 
   await abrir(aba);
+}
+
+// ---------- Mensagens em vários idiomas ----------
+
+async function secaoIdiomas(id, alvo) {
+  const base = `/api/guilds/${id}/idiomas`;
+  let d = await chamar(base);
+
+  const nomeDe = c => d.idiomas.find(i => i.codigo === c)?.nome || c;
+  const bandeiraDe = c => d.idiomas.find(i => i.codigo === c)?.bandeira || "🌍";
+
+  function lista() {
+    alvo.replaceChildren(
+      el("p", { class: "legenda" }, "Escreva uma mensagem uma vez e ofereça vários idiomas: ela sai no canal com um menu de idiomas e cada pessoa vê o texto na língua que escolher (só ela vê). Você pode traduzir automaticamente ou colar o seu próprio texto pronto."),
+      el("div", { class: "acoes-topo" },
+        el("button", { class: "botao botao-pequeno", type: "button", onclick: () => editor(null) }, "➕ Nova mensagem")),
+      ...(d.mensagens.length ? d.mensagens.map(cartao) : [el("div", { class: "aviso" }, "Nenhuma mensagem ainda. Clique em “Nova mensagem”.")])
+    );
+  }
+
+  function cartao(m) {
+    const canal = d.canais.find(c => c.id === m.canal_id);
+    const apagar = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🗑️ Apagar");
+
+    apagar.addEventListener("click", async () => {
+      if (!confirm(`Apagar “${m.nome}”? A mensagem no Discord também será apagada.`)) return;
+
+      apagar.disabled = true;
+
+      try {
+        d = await chamar(`${base}/${m.id}`, { method: "DELETE" });
+        aviso("Mensagem apagada ✓");
+        lista();
+      } catch (er) {
+        apagar.disabled = false;
+        aviso(er.message, true);
+      }
+    });
+
+    return el("div", { class: "cartao-embed" },
+      el("div", { class: "txt" },
+        el("b", {}, m.nome),
+        el("span", {}, `${m.formato === "embed" ? "🧩 Embed" : "💬 Texto"} • ${m.idiomas.map(bandeiraDe).join(" ")}${canal ? ` • #${canal.nome}` : " • canal removido"}`)),
+      el("div", { class: "acoes-cartao" },
+        m.link ? el("a", { class: "botao botao-pequeno botao-claro", href: m.link, target: "_blank", rel: "noopener noreferrer" }, "Abrir") : "",
+        el("button", { class: "botao botao-pequeno", type: "button", onclick: () => editor(m) }, "✏️ Editar"),
+        apagar));
+  }
+
+  function editor(m) {
+    const novo = !m;
+    let formato = m?.formato || "texto";
+    let escolhidos = m ? [...m.idiomas] : ["pt", "en"];
+    let padrao = m?.padrao || escolhidos[0];
+    let aba = padrao;
+    const textos = {};
+
+    for (const c of d.idiomas.map(i => i.codigo)) {
+      textos[c] = { texto: "", titulo: "", descricao: "", rodape: "", ...(m?.textos?.[c] || {}) };
+    }
+
+    const nome = el("input", { type: "text", maxlength: "100" });
+    nome.value = m?.nome || "Mensagem";
+
+    const seletorFormato = el("select", { "aria-label": "Formato" },
+      el("option", { value: "texto" }, "💬 Texto normal"),
+      el("option", { value: "embed" }, "🧩 Embed"));
+    seletorFormato.value = formato;
+
+    const canal = el("select", { "aria-label": "Canal" }, el("option", { value: "" }, "— escolha um canal —"),
+      ...d.canais.map(c => el("option", { value: c.id }, "#" + c.nome)));
+    canal.value = m?.canal_id || "";
+
+    const cor = el("input", { type: "color", "aria-label": "Cor" });
+    cor.value = (m?.cor || "#5865F2").toLowerCase();
+
+    const imagem = el("input", { type: "url", placeholder: "https://… (imagem grande, opcional)", maxlength: "1000" });
+    imagem.value = m?.imagem || "";
+
+    const thumb = el("input", { type: "url", placeholder: "https://… (imagem pequena, opcional)", maxlength: "1000" });
+    thumb.value = m?.thumbnail || "";
+
+    const caixaChips = el("div", { class: "chips-idioma" });
+    const seletorPadrao = el("select", { "aria-label": "Idioma padrão" });
+    const caixaAbas = el("div", { class: "abas", role: "tablist" });
+    const caixaCampos = el("div", {});
+    const caixaPrevia = el("div", { class: "previa" });
+    const caixaEmbed = el("div", {});
+    const sobrescrever = el("input", { type: "checkbox", "aria-label": "Sobrescrever textos já preenchidos" });
+
+    function preenchido(c) {
+      const t = textos[c];
+
+      return formato === "texto" ? !!t.texto.trim() : !!(t.titulo.trim() || t.descricao.trim());
+    }
+
+    function desenharChips() {
+      caixaChips.replaceChildren(...d.idiomas.map(i => {
+        const ligado = escolhidos.includes(i.codigo);
+
+        return el("button", {
+          class: "aba", type: "button", "aria-selected": ligado ? "true" : "false",
+          title: ligado ? "Clique para tirar" : "Clique para adicionar",
+          onclick: () => {
+            if (ligado) {
+              if (escolhidos.length <= 2) return aviso("Escolha pelo menos 2 idiomas.", true);
+
+              escolhidos = escolhidos.filter(x => x !== i.codigo);
+
+              if (padrao === i.codigo) padrao = escolhidos[0];
+              if (aba === i.codigo) aba = padrao;
+            } else {
+              escolhidos.push(i.codigo);
+            }
+
+            desenhar();
+          }
+        }, `${i.bandeira} ${i.nome}`);
+      }));
+
+      seletorPadrao.replaceChildren(...escolhidos.map(c => el("option", { value: c }, `${bandeiraDe(c)} ${nomeDe(c)}`)));
+      seletorPadrao.value = padrao;
+    }
+
+    function desenharAbas() {
+      caixaAbas.replaceChildren(...escolhidos.map(c =>
+        el("button", {
+          class: "aba", type: "button", role: "tab", "aria-selected": c === aba ? "true" : "false",
+          onclick: () => { aba = c; desenharAbas(); desenharCampos(); previa(); }
+        }, `${bandeiraDe(c)} ${nomeDe(c)}${c === padrao ? " ★" : ""} ${preenchido(c) ? "✓" : "○"}`)));
+    }
+
+    function campoTexto(chave, titulo, { multi = false, max = 256 } = {}) {
+      const c = multi ? el("textarea", { rows: formato === "texto" ? "8" : "5", maxlength: String(max) }) : el("input", { type: "text", maxlength: String(max) });
+
+      c.value = textos[aba][chave] || "";
+      c.addEventListener("input", () => { textos[aba][chave] = c.value; desenharAbas(); previa(); });
+
+      return el("label", { class: "campo" }, el("b", {}, titulo), c);
+    }
+
+    function desenharCampos() {
+      const t = `${bandeiraDe(aba)} ${nomeDe(aba)}`;
+
+      caixaCampos.replaceChildren(...(formato === "texto"
+        ? [campoTexto("texto", `Texto em ${t}`, { multi: true, max: d.limites.texto })]
+        : [
+          campoTexto("titulo", `Título em ${t}`, { max: d.limites.titulo }),
+          campoTexto("descricao", `Descrição em ${t}`, { multi: true, max: d.limites.descricao }),
+          campoTexto("rodape", `Rodapé em ${t}`, { max: d.limites.rodape })
+        ]));
+
+      caixaEmbed.style.display = formato === "embed" ? "" : "none";
+    }
+
+    function previa() {
+      const t = textos[aba];
+      const menu = el("div", { class: "previa-botoes" },
+        el("span", { class: "previa-botao secondary" }, `🌍 Idioma / Language ▾  (${escolhidos.map(bandeiraDe).join(" ")})`));
+
+      let corpo;
+
+      if (formato === "texto") {
+        corpo = el("p", { class: "previa-texto" }, t.texto || "(texto vazio)");
+      } else {
+        const emb = el("div", { class: "previa-embed" });
+
+        emb.style.setProperty("--cor", cor.value);
+
+        if (t.titulo) emb.append(el("b", {}, t.titulo));
+        if (t.descricao) emb.append(el("p", {}, t.descricao));
+        if (!t.titulo && !t.descricao) emb.append(el("p", { class: "legenda" }, "(embed vazio)"));
+        if (t.rodape) emb.append(el("span", { class: "previa-autor" }, t.rodape));
+
+        corpo = emb;
+      }
+
+      caixaPrevia.replaceChildren(
+        el("span", { class: "legenda" }, aba === padrao
+          ? "Prévia no canal (idioma padrão):"
+          : `Prévia do que a pessoa recebe ao escolher ${nomeDe(aba)} (resposta privada):`),
+        corpo,
+        aba === padrao ? menu : "");
+    }
+
+    function desenhar() {
+      desenharChips();
+      desenharAbas();
+      desenharCampos();
+      previa();
+    }
+
+    seletorFormato.addEventListener("change", () => { formato = seletorFormato.value; desenhar(); });
+    seletorPadrao.addEventListener("change", () => { padrao = seletorPadrao.value; aba = padrao; desenhar(); });
+    cor.addEventListener("input", previa);
+
+    caixaEmbed.append(
+      el("label", { class: "campo" }, el("b", {}, "Cor do embed"), cor),
+      el("label", { class: "campo" }, el("b", {}, "Imagem"), imagem),
+      el("label", { class: "campo" }, el("b", {}, "Imagem pequena (canto)"), thumb));
+
+    // ----- tradução automática -----
+    const botaoTraduzir = el("button", { class: "botao botao-pequeno", type: "button" }, "🤖 Traduzir automaticamente");
+
+    botaoTraduzir.addEventListener("click", async () => {
+      const origem = textos[padrao];
+
+      if (!preenchido(padrao)) return aviso(`Escreva primeiro o texto em ${nomeDe(padrao)} (idioma padrão).`, true);
+
+      const chaves = formato === "texto" ? ["texto"] : ["titulo", "descricao", "rodape"];
+      const destinos = escolhidos.filter(c => c !== padrao && (sobrescrever.checked || !preenchido(c)));
+
+      if (!destinos.length) return aviso("Todos os idiomas já têm texto. Marque “sobrescrever” para traduzir de novo.");
+
+      botaoTraduzir.disabled = true;
+      botaoTraduzir.textContent = "Traduzindo…";
+
+      try {
+        const campos = {};
+
+        for (const k of chaves) campos[k] = origem[k];
+
+        const r = await chamar(`${base}/traduzir`, { method: "POST", body: JSON.stringify({ de: padrao, para: destinos, campos }) });
+
+        for (const [c, t] of Object.entries(r.traducoes)) {
+          for (const k of chaves) textos[c][k] = t[k] ?? "";
+        }
+
+        desenhar();
+
+        if (r.falhas?.length) aviso(`Não consegui traduzir: ${r.falhas.map(nomeDe).join(", ")}. Tente de novo ou cole o texto pronto.`, true);
+        else aviso("Traduzido ✓ Confira os textos antes de enviar.");
+      } catch (er) {
+        aviso(er.message, true);
+      } finally {
+        botaoTraduzir.disabled = false;
+        botaoTraduzir.textContent = "🤖 Traduzir automaticamente";
+      }
+    });
+
+    const enviar = el("button", { class: "botao", type: "button" }, novo ? "📤 Enviar para o canal" : "💾 Salvar e atualizar a mensagem");
+
+    enviar.addEventListener("click", async () => {
+      const faltando = escolhidos.filter(c => !preenchido(c));
+
+      if (faltando.length) return aviso(`Falta o texto em: ${faltando.map(nomeDe).join(", ")}. Use “Traduzir automaticamente” ou cole o texto pronto.`, true);
+
+      enviar.disabled = true;
+
+      try {
+        const so = {};
+
+        for (const c of escolhidos) so[c] = textos[c];
+
+        const corpo = {
+          nome: nome.value, formato, canal_id: canal.value, padrao, idiomas: escolhidos,
+          cor: cor.value.toUpperCase(), imagem: imagem.value, thumbnail: thumb.value, textos: so
+        };
+
+        d = await chamar(novo ? base : `${base}/${m.id}`, { method: novo ? "POST" : "PUT", body: JSON.stringify(corpo) });
+        aviso(novo ? "Mensagem enviada ✓" : "Mensagem atualizada ✓");
+        lista();
+      } catch (er) {
+        enviar.disabled = false;
+        aviso(er.message, true);
+      }
+    });
+
+    alvo.replaceChildren(
+      el("button", { class: "link", type: "button", onclick: lista }, "← Mensagens em idiomas"),
+      el("label", { class: "campo" }, el("b", {}, "Nome (só pra você achar depois)"), nome),
+      el("label", { class: "campo" }, el("b", {}, "Formato"), seletorFormato),
+      el("label", { class: "campo" }, el("b", {}, "Canal"), canal),
+      el("b", {}, "Idiomas disponíveis (toque pra ligar/desligar)"),
+      caixaChips,
+      el("label", { class: "campo" }, el("b", {}, "Idioma padrão (o que aparece no canal) ★"), seletorPadrao),
+      caixaEmbed,
+      el("b", {}, "Texto de cada idioma"),
+      el("p", { class: "legenda" }, "Escreva no idioma padrão e traduza, ou cole o texto pronto em cada aba. ✓ = preenchido."),
+      caixaAbas,
+      caixaCampos,
+      el("div", { class: "acoes-topo" }, botaoTraduzir,
+        el("label", { class: "mini" }, sobrescrever, " sobrescrever textos já preenchidos")),
+      caixaPrevia,
+      enviar);
+
+    desenhar();
+  }
+
+  lista();
 }
 
 function tela() {
