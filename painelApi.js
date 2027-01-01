@@ -35,6 +35,7 @@ const painelSorteio = require("./painelSorteio.js");
 const painelCriarCall = require("./painelCriarCall.js");
 const painelEmbed = require("./painelEmbed.js");
 const msgIdiomas = require("./msgIdiomas.js");
+const rifas = require("./rifas.js");
 const painelYouTube = require("./painelYouTube.js");
 const painelRegistro = require("./painelRegistro.js");
 const painelContador = require("./painelContador.js");
@@ -713,7 +714,7 @@ function tratar(req, res) {
             if (!r.sucesso) return json(res, 409, { erro: "Você já pegou o daily de hoje." });
 
             return json(res, 200, {
-                resultado: { recompensa: r.recompensa, sequencia: r.sequencia },
+                resultado: { recompensa: r.recompensa, sequencia: r.sequencia, bilhete: !!r.bilhete },
                 ...(await painelDaily.status(s.id))
             });
         }
@@ -974,6 +975,27 @@ function tratar(req, res) {
             return json(res, 200, { ...(await msgIdiomas.ler(guild)), resultado: r || undefined });
         }
 
+        const rf = caminho.match(/^\/api\/guilds\/(\d+)\/rifas(?:\/(\d+)(?:\/(sortear|cancelar))?)?$/);
+
+        if (rf) {
+            const guild = await guildAutorizada(req, res, rf[1]);
+
+            if (!guild) return;
+
+            const eu = usuarioDaRequisicao(req);
+            let r = null;
+
+            if (req.method === "POST" && !rf[2]) r = await rifas.criar(client, guild, await lerCorpo(req), eu.id);
+            else if (req.method === "POST" && rf[2] && rf[3] === "sortear") r = await rifas.sortearAgora(client, guild, rf[2]);
+            else if (req.method === "POST" && rf[2] && rf[3] === "cancelar") r = await rifas.cancelarDoPainel(client, guild, rf[2]);
+            else if (req.method === "DELETE" && rf[2] && !rf[3]) r = await rifas.excluir(client, guild, rf[2]);
+            else if (req.method !== "GET" || rf[2]) return json(res, 405, { erro: "Método não permitido." });
+
+            if (r?.erro) return json(res, 400, r);
+
+            return json(res, 200, { ...(await rifas.ler(client, guild)), resultado: r || undefined });
+        }
+
         const yt = caminho.match(/^\/api\/guilds\/(\d+)\/youtube(?:\/(\d+)(?:\/(testar))?)?$/);
 
         if (yt) {
@@ -1202,6 +1224,14 @@ function tratar(req, res) {
                 if (!donoDoBot) return json(res, 403, { erro: "Só o dono do bot pode usar esta área." });
 
                 const r = await require("./backup.js").rota({ metodo: req.method, client });
+
+                return json(res, r.status, r.dados);
+            }
+
+            if (partes[0] === "rifas") {
+                if (!donoDoBot) return json(res, 403, { erro: "Só o dono do bot pode usar esta área." });
+
+                const r = await require("./rifasGlobais.js").rota({ metodo: req.method, partes: partes.slice(1), corpo, client });
 
                 return json(res, r.status, r.dados);
             }

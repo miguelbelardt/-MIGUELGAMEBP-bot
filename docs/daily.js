@@ -129,14 +129,15 @@ async function resgatarDaily(botao, caixaResultado) {
   caixaResultado.replaceChildren(
     el("div", { class: "ganho" },
       el("small", {}, "Você ganhou"),
-      el("div", { class: "valor" }, "💰 ", contador, " moedas"))
+      el("div", { class: "valor" }, "💰 ", contador, " moedas"),
+      ...(dados.resultado.bilhete ? [el("small", {}, "🎟️ +1 bilhete grátis na Rifa Diária! Veja com /rifa no Discord.")] : []))
   );
 
   botao.remove();
 
   await animarContagem(contador, ganho);
 
-  ultimoResultado = { recompensa: ganho, sequencia: dados.resultado.sequencia };
+  ultimoResultado = { recompensa: ganho, sequencia: dados.resultado.sequencia, bilhete: !!dados.resultado.bilhete };
   animando = false;
 
   aviso("Daily resgatado ✓");
@@ -207,7 +208,8 @@ async function montarDaily() {
     caixaResultado.append(
       el("div", { class: "ganho" },
         el("small", {}, "Você ganhou hoje"),
-        el("div", { class: "valor" }, `💰 ${numero(ultimoResultado.recompensa)} moedas`))
+        el("div", { class: "valor" }, `💰 ${numero(ultimoResultado.recompensa)} moedas`),
+        ...(ultimoResultado.bilhete ? [el("small", {}, "🎟️ +1 bilhete grátis na Rifa Diária!")] : []))
     );
   }
 

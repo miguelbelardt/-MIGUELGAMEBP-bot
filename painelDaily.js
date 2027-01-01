@@ -197,10 +197,16 @@ async function resgatar(userId, agora = Date.now()) {
 
     try { require("./missoes.js").contar(id, "daily"); } catch { /* sem problema */ }
 
+    // 1 bilhete grátis na rifa diária (se houver uma aberta)
+    let bilhete = false;
+
+    try { bilhete = await require("./rifasGlobais.js").darBilheteGratis(id); } catch { /* sem problema */ }
+
     return {
         sucesso: true,
         recompensa,
-        sequencia: novaSequencia
+        sequencia: novaSequencia,
+        bilhete
     };
 }
 

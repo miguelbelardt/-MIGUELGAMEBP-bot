@@ -182,6 +182,7 @@ const SECOES = [
   { chave: "criarcall", emoji: "📞", nome: "Criar Call" },
   { chave: "embeds", emoji: "🧩", nome: "Embeds" },
   { chave: "idiomas", emoji: "🌍", nome: "Mensagens em idiomas" },
+  { chave: "rifas", emoji: "🎟️", nome: "Rifas" },
   { chave: "youtube", emoji: "🎬", nome: "YouTube" },
   { chave: "registro", emoji: "📝", nome: "Registro" },
   { chave: "comandos", emoji: "⌨️", nome: "Comandos" },
@@ -282,6 +283,7 @@ async function telaServidor(id, secaoInicial = "geral") {
       else if (chave === "criarcall") await secaoCriarCall(id, conteudo);
       else if (chave === "embeds") await secaoEmbeds(id, conteudo);
       else if (chave === "idiomas") await secaoIdiomas(id, conteudo);
+      else if (chave === "rifas") await secaoRifas(id, conteudo);
       else if (chave === "youtube") await secaoYouTube(id, conteudo);
       else if (chave === "registro") {
         const topo = el("div", {});
@@ -3627,7 +3629,7 @@ async function telaDono() {
 
   // nível de acesso a uma aba: 0 nenhum, 1 ver, 2 gerenciar (o dono sempre tem 2)
   const nivelDa = k => eu.dono ? 2 : ((eu.equipe && eu.equipe[k]) || 0);
-  const ABAS = [...TODAS_AS_ABAS.filter(([k]) => nivelDa(k) > 0), ...(eu.dono ? [["equipe", "👥 Equipe"], ["backup", "💾 Backup"]] : [])];
+  const ABAS = [...TODAS_AS_ABAS.filter(([k]) => nivelDa(k) > 0), ...(eu.dono ? [["equipe", "👥 Equipe"], ["backup", "💾 Backup"], ["rifas", "🎟️ Rifas"]] : [])];
 
   if (!ABAS.length) {
     app.replaceChildren(
@@ -4115,6 +4117,92 @@ async function telaDono() {
       el("div", { class: "acoes" }, fazer));
   }
 
+  // ----- Rifas globais (só o dono) -----
+  async function abaRifas() {
+    let d = await api("GET", "/rifas");
+
+    function desenhar() {
+      const ativos = {};
+      const mins = {};
+      const maxs = {};
+
+      const preco = el("input", { type: "number", min: "1", max: "1000000", step: "1", value: String(d.config.preco), "aria-label": "Preço do bilhete" });
+      const canal = el("input", { type: "text", inputmode: "numeric", maxlength: "25", placeholder: "ID do canal onde as rifas aparecem (opcional)", "aria-label": "Canal" });
+
+      canal.value = d.config.canal_id || "";
+
+      const linhas = d.tipos.map(t => {
+        const lig = el("input", { type: "checkbox", "aria-label": `Ligar rifa ${t.nome}` });
+        const mn = el("input", { type: "number", min: "1", step: "1", "aria-label": "Prêmio mínimo" });
+        const mx = el("input", { type: "number", min: "1", step: "1", "aria-label": "Prêmio máximo" });
+
+        lig.checked = !!d.config.ativo[t.tipo];
+        mn.value = String(d.config.premios[t.tipo].min);
+        mx.value = String(d.config.premios[t.tipo].max);
+        ativos[t.tipo] = lig; mins[t.tipo] = mn; maxs[t.tipo] = mx;
+
+        return el("div", { class: "equipe-cartao" },
+          el("label", { class: "equipe-topo" }, lig, el("b", {}, `${t.emoji} ${t.nome}`)),
+          campo("Prêmio mínimo (começa aqui)", mn),
+          campo("Prêmio máximo (teto)", mx));
+      });
+
+      const salvar = el("button", { class: "botao", type: "button" }, "💾 Salvar");
+
+      salvar.addEventListener("click", async () => {
+        salvar.disabled = true;
+
+        const corpoCfg = {
+          preco: Number(preco.value), canal_id: canal.value.trim(),
+          ativo: Object.fromEntries(d.tipos.map(t => [t.tipo, ativos[t.tipo].checked])),
+          premios: Object.fromEntries(d.tipos.map(t => [t.tipo, { min: Number(mins[t.tipo].value), max: Number(maxs[t.tipo].value) }]))
+        };
+
+        const r = await tentar(() => api("PUT", "/rifas", corpoCfg), "Salvo ✓ (vale para as próximas rifas)");
+
+        if (r) { d = r; desenhar(); }
+
+        salvar.disabled = false;
+      });
+
+      const atuais = d.atuais.length
+        ? d.atuais.map(a => {
+          const b = el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🎲 Sortear agora");
+
+          b.addEventListener("click", async () => {
+            if (!confirm(`Sortear a Rifa ${a.nome} agora? O prêmio é pago na hora e uma nova rifa começa.`)) return;
+
+            b.disabled = true;
+
+            const r = await tentar(() => api("POST", `/rifas/${a.id}/sortear`), "Sorteada ✓");
+
+            if (r) { d = r; desenhar(); } else b.disabled = false;
+          });
+
+          return el("div", { class: "equipe-linha" },
+            el("span", {}, `${a.nome}: 🏆 ${num(a.premio_atual)} (teto ${num(a.premio_max)}) • ${num(a.bilhetes)} bilhetes • ${a.participantes} pessoa(s) • termina ${data(a.termina_em)}`), b);
+        })
+        : [el("p", { class: "legenda" }, "Nenhuma rifa aberta agora (elas abrem sozinhas em até 30 segundos).")];
+
+      const hist = d.ganhadores.length
+        ? d.ganhadores.map(g => el("p", { class: "legenda" }, `${g.tipo_nome}: ${g.nome || g.ganhador_id} ganhou 🪙 ${num(g.premio)} (${data(g.em)})`))
+        : [el("p", { class: "legenda" }, "Ainda não houve nenhum sorteio.")];
+
+      corpo.replaceChildren(
+        el("p", { class: "legenda" }, "Rifas do bot inteiro (valem em todos os servidores). Cada uma começa e termina sozinha: a diária à meia-noite, a semanal na segunda, a mensal no dia 1 e a anual em 1º de janeiro (horário de Brasília). O prêmio começa no mínimo e sobe com cada bilhete comprado até o teto. Quem resgata o Daily ganha 1 bilhete grátis na diária."),
+        el("b", {}, "Rifas abertas agora"), ...atuais,
+        el("b", {}, "Configuração"),
+        campo("Preço do bilhete (moedas)", preco),
+        campo("Canal para postar as rifas (ID, opcional)", canal),
+        ...linhas,
+        el("p", { class: "legenda" }, "As mudanças valem a partir da próxima rifa de cada tipo. Desligar um tipo deixa a atual terminar e não abre outra."),
+        el("div", { class: "acoes" }, salvar),
+        el("b", {}, "Últimos ganhadores"), ...hist);
+    }
+
+    desenhar();
+  }
+
   // ----- Equipe (só o dono) -----
   async function abaEquipe() {
     let d = await api("GET", "/equipe");
@@ -4190,7 +4278,7 @@ async function telaDono() {
     desenhar();
   }
 
-  const RENDER = { backup: abaBackup, equipe: abaEquipe, monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
+  const RENDER = { rifas: abaRifas, backup: abaBackup, equipe: abaEquipe, monitor: abaMonitor, servidores: abaServidores, premium: abaPremium, erros: abaErros, uso: () => abaUso(7), bloqueios: abaBloqueios, economia: abaEconomia, avisos: abaAvisos, transmissao: abaTransmissao, console: abaConsole };
 
   async function abrir(nova) {
     aba = nova;
@@ -4509,6 +4597,144 @@ async function secaoIdiomas(id, alvo) {
       enviar);
 
     desenhar();
+  }
+
+  lista();
+}
+
+// ---------- Rifas ----------
+
+async function secaoRifas(id, alvo) {
+  const base = `/api/guilds/${id}/rifas`;
+  let d = await chamar(base);
+
+  const num = n => Number(n).toLocaleString("pt-BR");
+  const quando = ms => new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const ROTULO = { aberta: "🟢 Aberta", encerrada: "🏁 Encerrada", cancelada: "⚪ Cancelada" };
+
+  function lista() {
+    alvo.replaceChildren(
+      el("p", { class: "legenda" }, "Crie uma rifa: os membros compram bilhetes com as moedas do bot (botões na mensagem) e, na data marcada, o bot sorteia sozinho, paga o prêmio e avisa o ganhador. Quem tem mais bilhetes tem mais chance."),
+      el("div", { class: "acoes-topo" },
+        el("button", { class: "botao botao-pequeno", type: "button", onclick: formulario }, "➕ Nova rifa")),
+      ...(d.rifas.length ? d.rifas.map(cartao) : [el("div", { class: "aviso" }, "Nenhuma rifa ainda. Clique em “Nova rifa”.")])
+    );
+  }
+
+  function acao(botao, url, metodo, confirmacao, sucesso) {
+    botao.addEventListener("click", async () => {
+      if (!confirm(confirmacao)) return;
+
+      botao.disabled = true;
+
+      try {
+        d = await chamar(url, { method: metodo });
+        aviso(sucesso(d.resultado));
+        lista();
+      } catch (er) {
+        botao.disabled = false;
+        aviso(er.message, true);
+      }
+    });
+
+    return botao;
+  }
+
+  function cartao(r) {
+    const canal = d.canais.find(c => c.id === r.canal_id);
+    const botoes = [];
+
+    if (r.link) botoes.push(el("a", { class: "botao botao-pequeno botao-claro", href: r.link, target: "_blank", rel: "noopener noreferrer" }, "Abrir"));
+
+    if (r.status === "aberta") {
+      botoes.push(acao(el("button", { class: "botao botao-pequeno", type: "button" }, "🎲 Sortear agora"),
+        `${base}/${r.id}/sortear`, "POST", `Sortear “${r.nome}” agora? O prêmio é pago na hora.`,
+        x => x?.ganhador_id ? "Sorteado ✓" : "Encerrada (sem participantes) ✓"));
+
+      botoes.push(acao(el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "✖ Cancelar"),
+        `${base}/${r.id}/cancelar`, "POST", `Cancelar “${r.nome}”? Todos os bilhetes serão devolvidos em moedas.`,
+        x => `Rifa cancelada ✓ (${x?.devolvidos ?? 0} pessoa(s) reembolsada(s))`));
+    } else {
+      botoes.push(acao(el("button", { class: "botao botao-pequeno botao-claro", type: "button" }, "🗑️ Apagar"),
+        `${base}/${r.id}`, "DELETE", `Apagar “${r.nome}” do histórico? A mensagem no Discord também será apagada.`, () => "Rifa apagada ✓"));
+    }
+
+    const linha2 = r.status === "aberta"
+      ? `Termina ${quando(r.termina_em)} • ${num(r.vendidos)}/${num(r.max_bilhetes)} bilhetes • ${r.participantes} pessoa(s) • prêmio 🪙 ${num(r.premio_atual)}`
+      : r.status === "encerrada"
+        ? (r.ganhador_id ? `Ganhador: ${r.ganhador_nome || r.ganhador_id} • prêmio 🪙 ${num(r.premio_atual)}` : "Encerrada sem participantes")
+        : "Bilhetes devolvidos";
+
+    return el("div", { class: "cartao-embed" },
+      el("div", { class: "txt" },
+        el("b", {}, `${ROTULO[r.status] || r.status} — ${r.nome}`),
+        el("span", {}, `${linha2}${canal ? ` • #${canal.nome}` : ""}`)),
+      el("div", { class: "acoes-cartao" }, ...botoes));
+  }
+
+  function formulario() {
+    const L = d.limites;
+
+    const campoNum = (titulo, valor, min, max, dica = "") => {
+      const i = el("input", { type: "number", min: String(min), max: String(max), step: "1", inputmode: "numeric" });
+
+      i.value = String(valor);
+
+      return { i, no: el("label", { class: "campo" }, el("b", {}, titulo), i, dica ? el("small", { class: "legenda" }, dica) : "") };
+    };
+
+    const nome = el("input", { type: "text", maxlength: String(L.nome), placeholder: "Ex.: Rifa de Ano Novo" });
+    const desc = el("textarea", { rows: "3", maxlength: String(L.descricao), placeholder: "Conte sobre a rifa (opcional)" });
+    const canal = el("select", { "aria-label": "Canal" }, el("option", { value: "" }, "— escolha um canal —"),
+      ...d.canais.map(c => el("option", { value: c.id }, "#" + c.nome)));
+
+    const preco = campoNum("Preço do bilhete (moedas)", 100, 1, L.preco);
+    const premio = campoNum("Prêmio fixo (moedas)", 1000, 0, L.premio, "As moedas do prêmio são criadas pelo bot (não saem de ninguém).");
+    const pct = campoNum("% das vendas somado ao prêmio", 0, 0, 100, "Ex.: 50 = metade do dinheiro dos bilhetes vendidos vai pro prêmio, além do fixo.");
+    const total = campoNum("Total de bilhetes", 100, 1, L.bilhetes);
+    const por = campoNum("Máximo de bilhetes por pessoa", 10, 1, L.porPessoa);
+
+    const fim = el("input", { type: "datetime-local", "aria-label": "Data do sorteio" });
+    const amanha = new Date(Date.now() + 24 * 3600 * 1000 - new Date().getTimezoneOffset() * 60000);
+
+    fim.value = amanha.toISOString().slice(0, 16);
+
+    const enviar = el("button", { class: "botao", type: "button" }, "📤 Criar e enviar para o canal");
+
+    enviar.addEventListener("click", async () => {
+      const ms = new Date(fim.value).getTime();
+
+      if (!Number.isFinite(ms)) return aviso("Escolha a data e a hora do sorteio.", true);
+
+      enviar.disabled = true;
+
+      try {
+        d = await chamar(base, {
+          method: "POST",
+          body: JSON.stringify({
+            nome: nome.value, descricao: desc.value, canal_id: canal.value,
+            preco: Number(preco.i.value), premio_base: Number(premio.i.value), pct_vendas: Number(pct.i.value),
+            max_bilhetes: Number(total.i.value), max_por_pessoa: Number(por.i.value), termina_em: ms
+          })
+        });
+
+        aviso("Rifa criada ✓");
+        lista();
+      } catch (er) {
+        enviar.disabled = false;
+        aviso(er.message, true);
+      }
+    });
+
+    alvo.replaceChildren(
+      el("button", { class: "link", type: "button", onclick: lista }, "← Rifas"),
+      el("label", { class: "campo" }, el("b", {}, "Nome"), nome),
+      el("label", { class: "campo" }, el("b", {}, "Descrição"), desc),
+      el("label", { class: "campo" }, el("b", {}, "Canal"), canal),
+      preco.no, premio.no, pct.no, total.no, por.no,
+      el("label", { class: "campo" }, el("b", {}, "Data e hora do sorteio (no seu fuso)"), fim),
+      el("p", { class: "legenda" }, "O sorteio é automático nessa hora (o bot confere a cada 30 segundos). Rifas não podem ser editadas: se errar, cancele (os bilhetes voltam) e crie outra."),
+      enviar);
   }
 
   lista();

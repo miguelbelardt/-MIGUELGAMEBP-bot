@@ -598,3 +598,6 @@ button.dc-tag-op.ativa { border-color: var(--dc-acento); background: rgba(88,101
 .equipe-linha select { max-width: 55%; }
 .chips-idioma { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
 .abas[role=tablist] { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+
+.faixa-ano { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 16px; text-align: center; font-weight: 600; color: #1b1b1b; background: linear-gradient(90deg, #f6d365, #fda085); }
+.faixa-ano-fechar { background: transparent; border: 0; color: inherit; font-size: 1rem; cursor: pointer; padding: 4px 8px; }

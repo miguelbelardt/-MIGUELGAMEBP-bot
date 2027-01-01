@@ -197,3 +197,34 @@ function atualizarCabecalho() {
 }
 
 atualizarCabecalho();
+
+
+// ---------- faixa de Ano Novo (1 a 7 de janeiro, horário de Brasília) ----------
+
+function faixaAnoNovo() {
+  try {
+    const b = new Date(Date.now() - 3 * 60 * 60 * 1000);
+
+    if (b.getUTCMonth() !== 0 || b.getUTCDate() > 7) return;
+
+    const ano = b.getUTCFullYear();
+    const chave = `faixa_ano_${ano}`;
+
+    try { if (sessionStorage.getItem(chave)) return; } catch { /* sem storage: mostra */ }
+
+    const fechar = el("button", { class: "faixa-ano-fechar", type: "button", "aria-label": "Fechar" }, "✕");
+    const faixa = el("div", { class: "faixa-ano", role: "status" },
+      el("span", {}, `🎆 Feliz ${ano}! O Zylvekai deseja um ano cheio de conquistas 🥂`), fechar);
+
+    fechar.addEventListener("click", () => {
+      faixa.remove();
+
+      try { sessionStorage.setItem(chave, "1"); } catch { /* ok */ }
+    });
+
+    document.body.prepend(faixa);
+  } catch { /* nunca atrapalha a página */ }
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", faixaAnoNovo);
+else faixaAnoNovo();
