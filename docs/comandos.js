@@ -266,6 +266,11 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "figurinhas",
+    "Álbum colecionável: pacotes, repetidas, trocas e coleções.",
+    0
+   ],
+   [
     "traduzir",
     "Traduz um texto para outro idioma.",
     0

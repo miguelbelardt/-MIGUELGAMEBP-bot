@@ -174,6 +174,7 @@ require("./starboard.js").iniciar(client);
 require("./msgIdiomas.js").iniciar(client);
 require("./rifas.js").iniciar(client);
 require("./rifasGlobais.js").iniciar(client);
+require("./figurinhas.js").iniciar(client);
 require("./anoNovo.js").iniciar(client);
 require("./backup.js").iniciar(client);
 require("./autorole.js").iniciar(client);
