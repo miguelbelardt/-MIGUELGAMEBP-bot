@@ -112,7 +112,7 @@ async function viaGoogle(texto, de, para) {
 
     const url =
         "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t" +
-        `&sl=${encodeURIComponent(CODIGO_API[de] || de)}&tl=${encodeURIComponent(CODIGO_API[para] || para)}`;
+        `&sl=${de === "auto" ? "auto" : encodeURIComponent(CODIGO_API[de] || de)}&tl=${encodeURIComponent(CODIGO_API[para] || para)}`;
 
     const r = await fetch(url, {
         method: "POST",
@@ -141,7 +141,7 @@ async function viaMyMemory(texto, de, para) {
     for (const parte of partes) {
         const url =
             "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(parte) +
-            `&langpair=${encodeURIComponent(de)}|${encodeURIComponent(CODIGO_API[para] || para)}`;
+            `&langpair=${de === "auto" ? "Autodetect" : encodeURIComponent(CODIGO_API[de] || de)}|${encodeURIComponent(CODIGO_API[para] || para)}`;
 
         const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
 
@@ -170,7 +170,7 @@ async function traduzir(texto, de, para) {
         return original;
     }
 
-    if (!CODIGOS.has(de) || !CODIGOS.has(para)) {
+    if ((de !== "auto" && !CODIGOS.has(de)) || !CODIGOS.has(para)) {
         throw new Error("Idioma não suportado.");
     }
 

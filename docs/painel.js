@@ -1408,7 +1408,7 @@ async function secaoSorteios(id, alvo) {
   function editor() {
     const novo = editando === "novo";
     const s = novo
-      ? { canal_id: "", titulo: "", descricao: "", premio: "", cor: "#5865F2", vencedores: 1, data: "", horario: "", mostrar_participantes: false, estilo: "embed", autor_nome: "", autor_icone: "", imagem: "", thumbnail: "", rodape: "", rodape_icone: "" }
+      ? { canal_id: "", titulo: "", descricao: "", premio: "", cor: "#5865F2", vencedores: 1, data: "", horario: "", mostrar_participantes: false, estilo: "embed", autor_nome: "", autor_icone: "", imagem: "", thumbnail: "", rodape: "", rodape_icone: "", regras: { permitidos: [], bloqueados: [], bonus: [], min_dias: 0 } }
       : dados.lista.find(x => x.id === editando);
 
     if (!s) { editando = null; lista(); return; }
@@ -1472,6 +1472,73 @@ async function secaoSorteios(id, alvo) {
       pre.replaceChildren(el("small", { class: "legenda" }, "Prévia (a mensagem real tem o botão de participar)"), emb);
     }
 
+    // ----- regras por cargo -----
+    const reg = s.regras || { permitidos: [], bloqueados: [], bonus: [], min_dias: 0 };
+    const cargosDoServidor = dados.cargos || [];
+
+    function listaDeCargos(titulo, dica, marcados) {
+      const sel = new Set(marcados || []);
+      const caixas = cargosDoServidor.map(c => {
+        const i = el("input", { type: "checkbox", value: c.id });
+        i.checked = sel.has(c.id);
+
+        return el("label", { class: "legenda", style: "display:block" }, i, " " + c.nome);
+      });
+      const caixa = el("div", { style: "max-height:160px;overflow:auto;padding:8px 10px;border:1px solid var(--borda);border-radius:10px" },
+        ...(caixas.length ? caixas : [el("span", { class: "legenda" }, "Nenhum cargo disponível.")]));
+
+      return {
+        no: el("div", { class: "campo" }, el("b", {}, titulo), el("span", {}, dica), caixa),
+        valor: () => caixas.filter(l => l.querySelector("input").checked).map(l => l.querySelector("input").value)
+      };
+    }
+
+    const permitidos = listaDeCargos("✅ Cargos que podem participar", "Se marcar algum, só quem tem pelo menos um deles entra. Deixe vazio para liberar todo mundo.", reg.permitidos);
+    const bloqueados = listaDeCargos("🚫 Cargos que NÃO podem participar", "Quem tem qualquer um destes cargos fica de fora.", reg.bloqueados);
+
+    const linhasBonus = el("div", {});
+    const bonusAtual = [];
+
+    function novaLinhaBonus(cargo = "", extra = 1) {
+      const seletor = el("select", { "aria-label": "Cargo com bônus" }, el("option", { value: "" }, "— cargo —"),
+        ...cargosDoServidor.map(c => el("option", { value: c.id }, c.nome)));
+      seletor.value = cargo;
+
+      const qtd = el("input", { type: "number", min: "1", max: "50", step: "1", "aria-label": "Entradas extras", style: "width:80px" });
+      qtd.value = String(extra);
+
+      const item = { seletor, qtd };
+      const remover = el("button", { class: "botao botao-pequeno botao-claro", type: "button", "aria-label": "Remover" }, "✕");
+      const linha = el("div", { class: "acoes-topo" }, seletor, el("span", { class: "legenda" }, "+"), qtd, el("span", { class: "legenda" }, "entradas"), remover);
+
+      remover.addEventListener("click", () => { linha.remove(); bonusAtual.splice(bonusAtual.indexOf(item), 1); });
+      bonusAtual.push(item);
+      linhasBonus.append(linha);
+    }
+
+    for (const b of reg.bonus || []) novaLinhaBonus(b.cargo, b.extra);
+
+    const minDias = el("input", { type: "number", min: "0", max: "3650", step: "1", "aria-label": "Dias mínimos no servidor" });
+    minDias.value = String(reg.min_dias || 0);
+
+    campos.regras = () => ({
+      permitidos: permitidos.valor(),
+      bloqueados: bloqueados.valor(),
+      bonus: bonusAtual.filter(x => x.seletor.value).map(x => ({ cargo: x.seletor.value, extra: Number(x.qtd.value) })),
+      min_dias: Number(minDias.value) || 0
+    });
+
+    const blocoRegras = el("div", {},
+      el("h3", {}, "🎯 Regras de participação"),
+      el("p", { class: "legenda" }, "Valem na hora de clicar em participar e de novo no sorteio (quem saiu do servidor ou perdeu o direito é ignorado)."),
+      permitidos.no,
+      bloqueados.no,
+      el("div", { class: "campo" }, el("b", {}, "✨ Cargos com mais chance"),
+        el("span", {}, "Cada cargo dá entradas extras (somam). Ex.: Booster +2 = 3 entradas no total."),
+        linhasBonus,
+        el("button", { class: "botao botao-pequeno botao-claro", type: "button", onclick: () => novaLinhaBonus() }, "➕ Adicionar cargo com bônus")),
+      el("div", { class: "opcao" }, el("div", { class: "txt" }, el("b", {}, "📆 Tempo mínimo no servidor (dias)"), el("span", {}, "0 = sem exigência.")), minDias));
+
     const salvar = el("button", { class: "botao", type: "button" }, novo ? "🎉 Criar e enviar" : "💾 Salvar");
 
     salvar.addEventListener("click", async () => {
@@ -1514,6 +1581,7 @@ async function secaoSorteios(id, alvo) {
       texto("thumbnail", "Miniatura (link)", { max: 1000 }),
       texto("rodape", "Rodapé", { max: 2048 }),
       texto("rodape_icone", "Ícone do rodapé (link)", { max: 1000 }),
+      blocoRegras,
       pre,
       el("div", { class: "acoes" }, salvar)
     );

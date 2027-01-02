@@ -28,6 +28,7 @@ const sessoes = new Map();
 // (use /emojiinfo) ou um emoji normal.
 
 const emojis = require("../emojis.js");
+const regrasMod = require("../sorteioRegras.js");
 
 const EMOJIS = {
     trofeu: "<:WumpusTrophy:1546214016031129703>",
@@ -167,6 +168,12 @@ async function prepararBanco() {
             "VARCHAR(10) NOT NULL DEFAULT 'embed'"
         );
 
+        // regras por cargo (JSON): permitidos, bloqueados, bonus e min_dias
+        await garantirColunaSorteios(
+            "regras",
+            "TEXT NULL"
+        );
+
         console.log(
             "💾 Banco de sorteios preparado."
         );
@@ -276,6 +283,11 @@ function criarConfigDoSorteio(
         sorteio.estilo === "v2"
             ? "v2"
             : "embed";
+
+    config.regras =
+        regrasMod.normalizar(
+            sorteio.regras
+        );
 
     config.vencedores =
         Math.min(
@@ -748,6 +760,73 @@ function lerVencedoresIds(sorteio) {
     }
 }
 
+// Dados do membro que as regras usam
+function dadosDoMembro(m) {
+    if (!m) return null;
+
+    const cargos = m.roles?.cache ? [...m.roles.cache.keys()] : (Array.isArray(m.roles) ? m.roles : []);
+
+    return { cargos, entrouEm: Number(m.joinedTimestamp) || null };
+}
+
+async function buscarGuild(client, guildId) {
+    return client.guilds.cache.get(String(guildId)) || await client.guilds.fetch(String(guildId)).catch(() => null);
+}
+
+async function avaliarMembro(client, sorteio, userId, membro) {
+    let m = membro;
+
+    if (!m || !m.roles) {
+        const g = await buscarGuild(client, sorteio.guild_id);
+
+        m = g ? await g.members.fetch(String(userId)).catch(() => null) : null;
+    }
+
+    if (!m) return { pode: false, motivo: "Não consegui conferir seus cargos agora. Tente de novo.", entradas: 0 };
+
+    return regrasMod.avaliar(sorteio.regras, dadosDoMembro(m));
+}
+
+// Escolhe os vencedores respeitando as regras de cargo (e dando mais chance a quem tem bônus).
+// Sem regras, é o sorteio de sempre. Quem saiu do servidor ou perdeu o direito é ignorado.
+async function escolherVencedores(client, sorteio, lista, quantidade) {
+    if (regrasMod.vazia(sorteio.regras)) return sortearVencedores(lista, quantidade);
+
+    const g = await buscarGuild(client, sorteio.guild_id);
+
+    if (!g) return sortearVencedores(lista, quantidade);
+
+    const itens = [];
+    let conseguiuConferir = false;
+
+    for (let i = 0; i < lista.length; i += 100) {
+        const grupo = lista.slice(i, i + 100).map(String);
+        let membros;
+
+        try {
+            membros = await g.members.fetch({ user: grupo });
+            conseguiuConferir = true;
+        } catch {
+            continue;
+        }
+
+        for (const id of grupo) {
+            const m = membros.get(id);
+
+            if (!m) continue;
+
+            const a = regrasMod.avaliar(sorteio.regras, dadosDoMembro(m));
+
+            if (a.pode) itens.push({ id, peso: a.entradas });
+        }
+    }
+
+    // se o Discord não deixou conferir ninguém, não deixa o sorteio vazio
+    if (!conseguiuConferir) return sortearVencedores(lista, quantidade);
+
+    return regrasMod.sortearPonderado(itens, quantidade);
+}
+
 // Sorteio justo (embaralha de verdade) com no máximo 20 vencedores
 function sortearVencedores(lista, quantidade) {
     const embaralhados = [...lista];
@@ -800,6 +879,8 @@ function criarEmbedPreview(
     info.push(`> 🎟️ **Inscritos:** ${inscritos}`);
 
     if (criadorId) info.push(`> 👑 **Organizador:** <@${criadorId}>`);
+
+    if (!encerrado) info.push(...regrasMod.linhas(config.regras));
 
     if (encerrado) {
         if (config.encerradoEm) {
@@ -1823,7 +1904,8 @@ async function mostrarParticipantes(
 async function participarSorteio(
     id,
     userId,
-    client
+    client,
+    membro = null
 ) {
     try {
         const sorteio =
@@ -1860,6 +1942,19 @@ async function participarSorteio(
                 mensagem:
                     `${EMOJIS.erro} Esse sorteio já terminou.`
             };
+        }
+
+        if (!regrasMod.vazia(sorteio.regras)) {
+            const avaliacao = await avaliarMembro(client, sorteio, userId, membro);
+
+            if (!avaliacao.pode) {
+                return {
+                    sucesso: false,
+                    jaParticipa: false,
+                    mensagem:
+                        `${EMOJIS.erro} ${avaliacao.motivo}`
+                };
+            }
         }
 
         const resultado =
@@ -2032,7 +2127,9 @@ async function finalizarSorteio(
             );
 
         const vencedores =
-            sortearVencedores(
+            await escolherVencedores(
+                client,
+                sorteio,
                 lista,
                 sorteio.vencedores
             );
@@ -2169,7 +2266,7 @@ async function resortearSorteio(
         return erro("Não sobrou ninguém para sortear: todos os inscritos já foram ganhadores.");
     }
 
-    const novos = sortearVencedores(restantes, sorteio.vencedores);
+    const novos = await escolherVencedores(interaction.client, sorteio, restantes, sorteio.vencedores);
 
     await pool.query(
         `
@@ -3869,7 +3966,8 @@ module.exports = {
             await participarSorteio(
                 id,
                 interaction.user.id,
-                interaction.client
+                interaction.client,
+                interaction.member
             );
 
         if (
@@ -3933,6 +4031,8 @@ module.exports._painel = {
     atualizarMensagemSorteio,
     finalizarSorteio,
     sortearVencedores,
+    escolherVencedores,
+    participarSorteio,
     lerVencedoresIds,
     criarEmbedResultado,
     criarBotoesResultado

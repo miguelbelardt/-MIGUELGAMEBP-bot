@@ -8,6 +8,7 @@ const { ChannelType, PermissionFlagsBits } = require("discord.js");
 
 const { mysqlPool } = require("./database/database.js");
 const sorteio = require("./comandos/sorteio.js");
+const regrasMod = require("./sorteioRegras.js");
 
 const TEXTOS = {
     titulo: { max: 256, obrigatorio: true, nome: "título" },
@@ -56,6 +57,7 @@ function descrever(s, inscritos) {
         vencedores: Number(s.vencedores) || 1,
         mostrar_participantes: !!Number(s.mostrar_participantes),
         estilo: s.estilo === "v2" ? "v2" : "embed",
+        regras: regrasMod.normalizar(s.regras),
         data,
         horario,
         encerra_em: Number(s.encerra_em),
@@ -81,6 +83,10 @@ async function ler(guild) {
 
     return {
         lista,
+        cargos: [...guild.roles.cache.values()]
+            .filter(c => c.id !== guild.id && !c.managed)
+            .sort((a, b) => b.position - a.position)
+            .map(c => ({ id: c.id, nome: c.name })),
         canais: [...guild.channels.cache.values()]
             .filter(ehTexto)
             .sort((a, b) => a.rawPosition - b.rawPosition)
@@ -120,6 +126,12 @@ function validar(guild, corpo, completo) {
             if (typeof valor !== "boolean") return { erro: `Valor inválido em "${chave}".` };
 
             novo[chave] = valor;
+        } else if (chave === "regras") {
+            const r = regrasMod.validar(valor, id => typeof id === "string" && id !== guild.id && guild.roles.cache.has(id));
+
+            if (r.erro) return r;
+
+            novo.regras = r.regras;
         } else if (chave === "estilo") {
             if (valor !== "embed" && valor !== "v2") return { erro: "Estilo inválido." };
 
@@ -177,6 +189,7 @@ function paraConfig(guild, usuarioId, d) {
         vencedores: Number(d.vencedores) || 1,
         mostrarParticipantes: !!d.mostrar_participantes,
         marcarEveryone: !!d.marcar_everyone,
+        regras: regrasMod.normalizar(d.regras),
         estilo: d.estilo === "v2" ? "v2" : "embed",
         data,
         horario
@@ -212,6 +225,8 @@ async function criar(guild, corpo, usuarioId) {
 
     try {
         await sorteio._painel.salvarExtrasSorteio(criado.id, String(guild.id), config);
+
+        await mysqlPool.query("UPDATE sorteios SET regras = ? WHERE id = ? AND guild_id = ?", [JSON.stringify(regrasMod.normalizar(d.regras)), criado.id, String(guild.id)]);
 
         const mensagem = await canal.send({
             allowedMentions: marcarEveryone ? { parse: ["everyone"] } : { parse: [] },
@@ -277,12 +292,12 @@ async function salvar(guild, id, corpo) {
         autor_nome: "autor_nome", autor_icone: "autor_icone", rodape: "rodape", rodape_icone: "rodape_icone", premio: "premio"
     };
 
-    const colunas = Object.keys(v.novo).filter(k => k in mapa);
+    const colunas = Object.keys(v.novo).filter(k => k in mapa || k === "regras");
 
     if (colunas.length) {
         await mysqlPool.query(
-            `UPDATE sorteios SET ${colunas.map(c => `${mapa[c]} = ?`).join(", ")} WHERE id = ? AND guild_id = ?`,
-            [...colunas.map(c => v.novo[c]), String(s.id), String(guild.id)]
+            `UPDATE sorteios SET ${colunas.map(c => `${mapa[c] || c} = ?`).join(", ")} WHERE id = ? AND guild_id = ?`,
+            [...colunas.map(c => c === "regras" ? JSON.stringify(v.novo.regras) : v.novo[c]), String(s.id), String(guild.id)]
         );
     }
 
@@ -315,7 +330,7 @@ async function sortearDeNovo(guild, id) {
 
     if (!restantes.length) return { erro: "Não sobrou ninguém para sortear: todos os inscritos já foram ganhadores." };
 
-    const novos = p.sortearVencedores(restantes, s.vencedores);
+    const novos = await p.escolherVencedores(guild.client, s, restantes, s.vencedores);
 
     await mysqlPool.query("UPDATE sorteios SET vencedores_ids = ? WHERE id = ?", [JSON.stringify(novos), s.id]);
 

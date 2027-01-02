@@ -142,7 +142,8 @@ const SECOES = [
             dado: "Rola um ou mais dados.",
             casar: "Peça alguém em casamento (gasta 1 anel da loja).",
             divorciar: "Termina o seu casamento.",
-            casamento: "Veja com quem alguém está casado."
+            casamento: "Veja com quem alguém está casado.",
+            rep: "Dá 1 ponto de reputação por dia para quem te ajudou."
         }
     },
     {

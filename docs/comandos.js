@@ -266,6 +266,16 @@ window.CATEGORIAS = [
     0
    ],
    [
+    "traduzir",
+    "Traduz um texto para outro idioma.",
+    0
+   ],
+   [
+    "rep",
+    "Dá 1 ponto de reputação por dia para quem te ajudou.",
+    0
+   ],
+   [
     "ajuda",
     "Abre a Central de Ajuda.",
     0
